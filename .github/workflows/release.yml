@@ -19,7 +19,7 @@ jobs:
         script: |
           WORKDIR=`mktemp -d`
           DIR=$WORKDIR/expense-buddy
-          git clone --depth 1 git@github.com:adam-saudagar/expense-buddy.git $DIR --branch ${{ github.ref_name }} --single-branch
+          git clone --depth 1 git@github.com-expensebuddy:adam-saudagar/expense-buddy.git $DIR --branch ${{ github.ref_name }} --single-branch
           cd $DIR
           cp ~/.env/expense_buddy .env
           docker compose up --detach --build

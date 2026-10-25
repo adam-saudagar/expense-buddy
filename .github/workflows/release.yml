@@ -1,0 +1,28 @@
+name: deploy-to-release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+jobs:
+  deploy-to-release:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Deploy to Release
+      uses: appleboy/ssh-action@master
+      with:
+        host: ${{ secrets.REL_HOST }}
+        port: ${{ secrets.REL_PORT }}
+        username: ${{ secrets.REL_USER }}
+        key: ${{ secrets.REL_KEY }}
+        script: |
+          WORKDIR=`mktemp -d`
+          DIR=$WORKDIR/expense-buddy
+          git clone --depth 1 git@github.com:adam-saudagar/expense-buddy.git $DIR --branch ${{ github.ref_name }} --single-branch
+          cd $DIR
+          cp ~/.env/expense_buddy .env
+          docker compose up --detach --build
+          docker image prune -f
+          docker builder prune -f
+          rm -rf $WORKDIR

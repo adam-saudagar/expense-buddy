@@ -13,7 +13,7 @@ from services.excel_service import ExcelService, parse_date_input
 from ui.expense_view import ExpenseView
 
 # Configure logging
-LOG_FILE = config.BASE_DIR / "bot.log"
+LOG_FILE = config.DATA_DIR / "bot.log"
 logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",

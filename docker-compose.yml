@@ -1,0 +1,18 @@
+services:
+  expense-buddy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: expense-buddy
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DATA_DIR=/app/data
+    volumes:
+      - expense_buddy_data:/app/data
+
+volumes:
+  expense_buddy_data:
+    name: expense_buddy_data

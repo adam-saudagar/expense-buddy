@@ -11,7 +11,7 @@ import config
 
 logger = logging.getLogger("expense-buddy.excel")
 
-CACHE_FILE = config.BASE_DIR / ".msal_token_cache.bin"
+CACHE_FILE = config.DATA_DIR / ".msal_token_cache.bin"
 GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Files.ReadWrite", "User.Read"]
 
@@ -86,6 +86,13 @@ class ExcelService:
         self._columns_cache: Dict[str, List[str]] = {}
 
     def _load_cache(self):
+        # Fallback migration if cache exists in BASE_DIR but not DATA_DIR
+        if not CACHE_FILE.exists() and (config.BASE_DIR / ".msal_token_cache.bin").exists():
+            try:
+                CACHE_FILE.write_text((config.BASE_DIR / ".msal_token_cache.bin").read_text(encoding="utf-8"), encoding="utf-8")
+            except Exception as e:
+                logger.warning("Failed to copy token cache to DATA_DIR: %s", e)
+
         if CACHE_FILE.exists():
             try:
                 self.token_cache.deserialize(CACHE_FILE.read_text(encoding="utf-8"))

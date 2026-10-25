@@ -161,6 +161,25 @@ tail -f bot.log
 
 ---
 
+### 7. Run with Docker & Docker Compose
+
+You can build and run Expense Buddy in a Docker container:
+
+```bash
+# Build and run in detached mode
+docker compose up --detach --build
+
+# View container logs
+docker compose logs -f
+
+# Stop the container
+docker compose down
+```
+
+The container automatically mounts a persistent Docker volume `expense_buddy_data` to `/app/data`, which stores `.msal_token_cache.bin` and `bot.log` so your authentication state persists across container rebuilds and CI/CD deployments.
+
+---
+
 ## 💬 Bot Usage
 
 ### Log an Expense

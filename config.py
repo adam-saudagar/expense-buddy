@@ -7,6 +7,10 @@ BASE_DIR = Path(__file__).resolve().parent
 # Load .env if present
 load_dotenv(BASE_DIR / ".env")
 
+# Data directory for persistent storage (token cache, logs)
+DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
 # Discord Configuration
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
 DISCORD_COMMAND_PREFIX = os.getenv("DISCORD_COMMAND_PREFIX", "!")

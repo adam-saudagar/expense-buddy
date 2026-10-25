@@ -2,13 +2,14 @@ import re
 import sys
 import asyncio
 import logging
+from datetime import datetime
 from typing import Optional, Tuple
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 import config
-from services.excel_service import ExcelService
+from services.excel_service import ExcelService, parse_date_input
 from ui.expense_view import ExpenseView
 
 # Configure logging
@@ -33,21 +34,44 @@ bot = commands.Bot(command_prefix=config.DISCORD_COMMAND_PREFIX, intents=intents
 excel_service = ExcelService()
 
 
-def parse_expense_args(raw_text: str) -> Tuple[Optional[float], Optional[str], Optional[str]]:
+def parse_expense_args(raw_text: str) -> Tuple[Optional[float], Optional[str], Optional[str], Optional[str]]:
     """
-    Parses amount and description from user input.
+    Parses amount, description, and optional date from user input.
     Supports:
       !exp Coffee 4.50
       !exp 4.50 Coffee
-      !exp Grocery shopping at Costco 85.20
-      !exp 85.20 Grocery shopping at Costco
+      !exp Coffee 4.50 2026-10-18
+      !exp yesterday Lunch at Subway 12.00
+      !exp 15.00 Team dinner 2d
+    Returns: (amount, description, date_str, error_message)
     """
     tokens = raw_text.strip().split()
     if not tokens:
         return (
             None,
             None,
-            "Please provide a description and amount. Example: `!exp Coffee 4.50` or `!exp 4.50 Coffee`",
+            None,
+            "Please provide a description and amount. Example: `!exp Coffee 4.50` or `!exp Coffee 4.50 yesterday`",
+        )
+
+    # Detect if any token is a recognized date
+    extracted_date = None
+    remaining_tokens = []
+    for t in tokens:
+        d = parse_date_input(t)
+        if d and not extracted_date:
+            extracted_date = d
+        else:
+            remaining_tokens.append(t)
+
+    date_str = extracted_date or datetime.now().strftime("%Y-%m-%d")
+
+    if not remaining_tokens:
+        return (
+            None,
+            None,
+            None,
+            "Please provide both a description and an amount. Example: `!exp Coffee 4.50`",
         )
 
     def clean_amount(val_str: str) -> Optional[float]:
@@ -59,25 +83,27 @@ def parse_expense_args(raw_text: str) -> Tuple[Optional[float], Optional[str], O
             return None
 
     # Case 1: Last token is the amount (!exp Coffee 4.50)
-    last_val = clean_amount(tokens[-1])
-    if last_val is not None and len(tokens) > 1:
-        description = " ".join(tokens[:-1])
-        return last_val, description, None
+    last_val = clean_amount(remaining_tokens[-1])
+    if last_val is not None and len(remaining_tokens) > 1:
+        description = " ".join(remaining_tokens[:-1])
+        return last_val, description, date_str, None
 
     # Case 2: First token is the amount (!exp 4.50 Coffee)
-    first_val = clean_amount(tokens[0])
-    if first_val is not None and len(tokens) > 1:
-        description = " ".join(tokens[1:])
-        return first_val, description, None
+    first_val = clean_amount(remaining_tokens[0])
+    if first_val is not None and len(remaining_tokens) > 1:
+        description = " ".join(remaining_tokens[1:])
+        return first_val, description, date_str, None
 
     return (
+        None,
         None,
         None,
         (
             "Could not detect a valid amount and description.\n"
             "**Usage Examples:**\n"
             f"• `{config.DISCORD_COMMAND_PREFIX}exp Coffee 4.50`\n"
-            f"• `{config.DISCORD_COMMAND_PREFIX}exp 15.00 Lunch at cafe`"
+            f"• `{config.DISCORD_COMMAND_PREFIX}exp Coffee 4.50 2026-10-18`\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}exp yesterday Lunch 15.00`"
         ),
     )
 
@@ -85,11 +111,11 @@ def parse_expense_args(raw_text: str) -> Tuple[Optional[float], Optional[str], O
 async def handle_save_to_excel(date: str, description: str, category: str, account: str, amount: float):
     """
     Worker function executed when the user confirms an expense.
-    Runs the network call in a separate thread to keep the Discord bot responsive.
+    Calls ExcelService in a separate thread, properly inserting the row chronologically.
     """
     logger.info("Saving expense to Excel: Date=%s, Desc=%s, Cat=%s, Acc=%s, Amount=%s",
                 date, description, category, account, amount)
-    
+
     await asyncio.to_thread(
         excel_service.add_expense_transaction,
         date_str=date,
@@ -98,7 +124,7 @@ async def handle_save_to_excel(date: str, description: str, category: str, accou
         account=account,
         amount=amount,
     )
-    logger.info("Successfully recorded expense row in Excel Transactions table!")
+    logger.info("Successfully recorded expense row in Excel Transactions table for %s!", date)
 
 
 @bot.event
@@ -129,9 +155,14 @@ async def on_ready():
 @bot.command(name="exp")
 async def expense_command(ctx: commands.Context, *, args: str = ""):
     """
-    Log an expense: !exp <description> <amount> (or !exp <amount> <description>)
+    Log an expense:
+      !exp <description> <amount> [optional date]
+      Examples:
+        !exp Coffee 4.50
+        !exp Coffee 4.50 2026-10-18
+        !exp yesterday Lunch 12.00
     """
-    amount, description, error = parse_expense_args(args)
+    amount, description, date_str, error = parse_expense_args(args)
     if error:
         embed = discord.Embed(
             title="⚠️ Invalid Command Format",
@@ -149,13 +180,14 @@ async def expense_command(ctx: commands.Context, *, args: str = ""):
         await ctx.reply("⚠️ Could not load categories or accounts from Excel. Try `!sync` first.")
         return
 
-    # Create the interactive view with live data and Excel save callback
+    # Create the interactive view
     view = ExpenseView(
         author=ctx.author,
         description=description,
         amount=amount,
         categories=categories,
         accounts=accounts,
+        date_str=date_str,
         on_confirm_callback=handle_save_to_excel,
     )
 
@@ -164,18 +196,29 @@ async def expense_command(ctx: commands.Context, *, args: str = ""):
     view.message = message
 
 
-@bot.tree.command(name="exp", description="Log a new expense to Excel")
+@bot.tree.command(name="exp", description="Log an expense into Excel (supports custom date)")
 @app_commands.describe(
     amount="Amount spent (e.g. 12.50)",
     description="What did you spend on? (e.g. Coffee, Lunch)",
+    date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
 )
-async def slash_exp(interaction: discord.Interaction, amount: float, description: str):
+async def slash_exp(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
     """
-    Slash command version: /exp amount:12.50 description:Lunch
+    Slash command version: /exp amount:12.50 description:Lunch date:2026-10-18
     """
     if amount <= 0:
         await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
         return
+
+    date_str = None
+    if date:
+        date_str = parse_date_input(date)
+        if not date_str:
+            await interaction.response.send_message(
+                f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                ephemeral=True,
+            )
+            return
 
     categories = await asyncio.to_thread(excel_service.get_categories)
     accounts = await asyncio.to_thread(excel_service.get_accounts)
@@ -193,6 +236,7 @@ async def slash_exp(interaction: discord.Interaction, amount: float, description
         amount=amount,
         categories=categories,
         accounts=accounts,
+        date_str=date_str,
         on_confirm_callback=handle_save_to_excel,
     )
 

@@ -1,7 +1,7 @@
 import re
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import msal
@@ -33,6 +33,37 @@ def clean_onedrive_path(raw_path: str) -> str:
             if match_doc:
                 path = match_doc.group(1)
     return path.strip("/")
+
+
+def parse_date_input(val: str) -> Optional[str]:
+    """
+    Parses human-friendly date strings into YYYY-MM-DD.
+    Supports:
+      - 'today', 'yesterday'
+      - '1d', '2d', '3d ago'
+      - 'YYYY-MM-DD', 'DD/MM/YYYY', 'DD.MM.YYYY', 'DD-MM-YYYY'
+    """
+    if not val:
+        return None
+    cleaned = val.strip().lower()
+    now = datetime.now()
+
+    if cleaned in ("today",):
+        return now.strftime("%Y-%m-%d")
+    if cleaned in ("yesterday",):
+        return (now - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    match_rel = re.match(r"^-?(\d+)d(?:ays)?(?:_?ago)?$", cleaned)
+    if match_rel:
+        days = int(match_rel.group(1))
+        return (now - timedelta(days=days)).strftime("%Y-%m-%d")
+
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(cleaned, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
 
 
 class ExcelService:
@@ -181,7 +212,7 @@ class ExcelService:
         amount: float,
     ) -> Dict[str, Any]:
         """
-        Appends an Expense row to the Transactions table.
+        Appends or inserts an Expense row into the Transactions table at the correct chronological index.
         Columns:
           0: Date (serial integer)
           1: Description
@@ -193,10 +224,14 @@ class ExcelService:
           7: Target Amount
           8+: None (calculated columns, auto-populated by Excel)
         """
-        try:
-            dt = datetime.strptime(date_str, "%Y-%m-%d")
-        except ValueError:
-            dt = datetime.now()
+        parsed = parse_date_input(date_str)
+        if parsed:
+            dt = datetime.strptime(parsed, "%Y-%m-%d")
+        else:
+            try:
+                dt = datetime.strptime(date_str, "%Y-%m-%d")
+            except ValueError:
+                dt = datetime.now()
 
         serial_date = (dt - EXCEL_EPOCH).days
 
@@ -222,8 +257,36 @@ class ExcelService:
         if len(row_values) < total_cols:
             row_values.extend([None] * (total_cols - len(row_values)))
 
-        url = f"{self._get_item_url_prefix()}/tables/Transactions/rows"
-        payload = {"values": [row_values]}
+        # Find the correct insertion index to preserve chronological ordering
+        # We scan backwards from the newest row to find the last row <= serial_date.
+        # This is immune to any future date typos (e.g. year 7026) in the sheet.
+        rows = self.get_table_rows("Transactions")
+        insert_index: Optional[int] = None
+        for i in range(len(rows) - 1, -1, -1):
+            s = rows[i][0] if rows[i] else None
+            # Only consider valid realistic Excel dates (years 1982 to 2105)
+            if isinstance(s, (int, float)) and 30000 <= s <= 75000:
+                if s <= serial_date:
+                    insert_index = i + 1
+                    break
+
+        url = f"{self._get_item_url_prefix()}/tables/Transactions/rows/add"
+        payload: Dict[str, Any] = {"values": [row_values]}
+
+        # If insert_index is within existing rows, insert at that position;
+        # if it equals len(rows) or is None, append at the end.
+        if insert_index is not None and insert_index < len(rows):
+            payload["index"] = insert_index
+            logger.info(
+                "Inserting expense row for %s (serial %d) at chronological table index %d",
+                dt.strftime("%Y-%m-%d"), serial_date, insert_index
+            )
+        else:
+            logger.info(
+                "Appending expense row for %s (serial %d) at end of Transactions table",
+                dt.strftime("%Y-%m-%d"), serial_date
+            )
+
         res = requests.post(url, headers=self._headers(), json=payload, timeout=25)
         res.raise_for_status()
         return res.json()

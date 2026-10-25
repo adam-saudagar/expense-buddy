@@ -7,7 +7,9 @@ An interactive Discord bot built with Python that logs personal expenses directl
 ## ✨ Features
 
 - **Intuitive Expense Command**: Supports both `!exp <description> <amount>` and `!exp <amount> <description>` (e.g. `!exp Coffee 3.50` or `!exp 15.00 Lunch`).
-- **Slash Command Support**: Fully synced Discord slash command `/exp amount:3.50 description:Coffee`.
+- **Custom / Past Date Support**: Log expenses from previous dates with `!exp Coffee 4.50 2026-10-18` or `!exp yesterday Lunch 12.00`, or click the interactive **📅 Date** button in Discord to open a date picker modal.
+- **Chronological Table Placement**: When logging an older date, the bot finds the exact chronological index and inserts the row in place, keeping Excel's relative row formulas (`Daily Expense`, `Monthly Expense`, `Budget Left`) perfectly accurate.
+- **Slash Command Support**: Fully synced Discord slash command `/exp amount:3.50 description:Coffee date:2026-10-18`.
 - **Interactive UI**: Rich Discord embeds with interactive dropdown menus (`discord.ui.Select`) to pick an **Expense Category** and an **Account**.
 - **Handles >25 Dropdown Items**: Automatically splits accounts into cleanly grouped dropdowns to comply with Discord's 25-option limit without omitting accounts.
 - **Dynamic Excel Sync**: Dynamically queries the `ExpenseCategory` and `Accounts` tables from your Excel sheet on Office 365.
@@ -167,20 +169,22 @@ In any Discord channel the bot has access to:
 ```text
 !exp Coffee 4.50
 ```
-or
+or log with a specific past date directly:
 ```text
-!exp 15.00 Lunch at Chipotle
+!exp Coffee 4.50 2026-10-18
+!exp yesterday Lunch at Chipotle 12.50
+!exp 15.00 Team dinner 2d
 ```
 or use the slash command:
 ```text
-/exp amount:25.00 description:Groceries
+/exp amount:25.00 description:Groceries date:2026-10-18
 ```
 
 1. The bot displays an interactive embed with dropdowns.
-2. Select your **Expense Category**.
-3. Select your **Account** (paid from).
+2. If you want to change the date, click the **📅 Date** button to type any date in a modal popup.
+3. Select your **Expense Category** and **Account** (dropdowns disappear once chosen).
 4. Click **Confirm Expense**.
-5. The transaction is instantly saved to your Excel sheet!
+5. The transaction is inserted into Excel at its exact chronological place!
 
 ### Refresh Categories & Accounts
 If you add or rename categories/accounts in Excel:

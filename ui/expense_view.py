@@ -2,6 +2,33 @@ from datetime import datetime
 from typing import Callable, List, Optional
 import discord
 
+from services.excel_service import parse_date_input
+
+
+class DateModal(discord.ui.Modal, title="Change Expense Date"):
+    date_input = discord.ui.TextInput(
+        label="Expense Date",
+        placeholder="YYYY-MM-DD (e.g. 2026-10-20), or 'yesterday'",
+        required=True,
+        max_length=25,
+    )
+
+    def __init__(self, current_date_str: str, on_date_change: Callable):
+        super().__init__()
+        self.on_date_change = on_date_change
+        self.date_input.default = current_date_str
+
+    async def on_submit(self, interaction: discord.Interaction):
+        parsed = parse_date_input(self.date_input.value)
+        if not parsed:
+            await interaction.response.send_message(
+                f"⚠️ Invalid date format: `{self.date_input.value}`.\n"
+                "Please use `YYYY-MM-DD` (e.g. `2026-10-18`), `DD/MM/YYYY`, or keywords like `yesterday`, `2d`.",
+                ephemeral=True,
+            )
+            return
+        await self.on_date_change(interaction, parsed)
+
 
 class CategorySelect(discord.ui.Select):
     def __init__(self, categories: List[str]):
@@ -51,6 +78,7 @@ class ExpenseView(discord.ui.View):
         amount: float,
         categories: List[str],
         accounts: List[str],
+        date_str: Optional[str] = None,
         on_confirm_callback: Optional[Callable] = None,
         timeout: float = 300.0,
     ):
@@ -62,11 +90,12 @@ class ExpenseView(discord.ui.View):
         self.accounts = accounts
         self.on_confirm_callback = on_confirm_callback
 
+        self.selected_date: str = date_str or datetime.now().strftime("%Y-%m-%d")
         self.selected_category: Optional[str] = None
         self.selected_account: Optional[str] = None
         self.error_message: Optional[str] = None
 
-        # Create components
+        # Create dropdowns
         self.category_select = CategorySelect(categories)
 
         if len(accounts) <= 25:
@@ -89,8 +118,14 @@ class ExpenseView(discord.ui.View):
         )
         self.confirm_btn.callback = self._confirm_callback
 
+        self.date_btn = discord.ui.Button(
+            label=self._format_date_label(),
+            style=discord.ButtonStyle.secondary,
+        )
+        self.date_btn.callback = self._open_date_modal
+
         self.reset_btn = discord.ui.Button(
-            label="Change Selection",
+            label="Change Dropdowns",
             style=discord.ButtonStyle.secondary,
         )
         self.reset_btn.callback = self._reset_callback
@@ -104,10 +139,17 @@ class ExpenseView(discord.ui.View):
         # Initial layout build
         self.rebuild_items()
 
+    def _format_date_label(self) -> str:
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        if self.selected_date == today_str:
+            return "📅 Date: Today"
+        return f"📅 Date: {self.selected_date}"
+
     def rebuild_items(self):
         """
         Dynamically rebuilds the view components.
         When a dropdown is selected, it is removed from the view.
+        Date change button and action buttons stay easily accessible.
         """
         self.clear_items()
         current_row = 0
@@ -140,7 +182,10 @@ class ExpenseView(discord.ui.View):
         self.confirm_btn.disabled = not is_ready
         self.add_item(self.confirm_btn)
 
-        # Show 'Change Selection' button if at least one choice was made
+        self.date_btn.row = current_row
+        self.date_btn.label = self._format_date_label()
+        self.add_item(self.date_btn)
+
         if self.selected_category or self.selected_account:
             self.reset_btn.row = current_row
             self.add_item(self.reset_btn)
@@ -158,6 +203,13 @@ class ExpenseView(discord.ui.View):
         return True
 
     def build_embed(self, status: str = "pending") -> discord.Embed:
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        date_display = (
+            f"**{self.selected_date}** *(Today)*"
+            if self.selected_date == today_str
+            else f"**{self.selected_date}** *(Custom/Past)*"
+        )
+
         if status == "confirmed":
             color = discord.Color.green()
             title = "✅ Expense Logged to Excel"
@@ -189,24 +241,35 @@ class ExpenseView(discord.ui.View):
 
         embed.add_field(name="Category", value=cat_display, inline=True)
         embed.add_field(name="Paid From (Account)", value=acc_display, inline=True)
-        embed.add_field(name="Date", value=datetime.now().strftime("%Y-%m-%d"), inline=True)
+        embed.add_field(name="Date", value=date_display, inline=True)
 
         if status == "pending":
             if not self.selected_category or not self.selected_account:
-                embed.set_footer(text="Select Category and Account, then click Confirm.")
+                embed.set_footer(text="Select Category & Account, or click 'Date' to change date.")
             else:
-                embed.set_footer(text="Ready! Click 'Confirm Expense' to write to Excel.")
+                embed.set_footer(text="Ready! Click 'Confirm Expense' to insert into Excel.")
         elif status == "saving":
-            embed.set_footer(text="Connecting to Microsoft 365...")
+            embed.set_footer(text="Inserting into Excel at correct chronological position...")
         elif status == "confirmed":
-            embed.set_footer(text="Synced to Office 365 Excel sheet")
+            embed.set_footer(text=f"Logged into Excel Transactions table on {self.selected_date}")
         elif status == "error":
             embed.set_footer(text=self.error_message or "Failed to record transaction.")
 
         return embed
 
+    async def _open_date_modal(self, interaction: discord.Interaction):
+        modal = DateModal(
+            current_date_str=self.selected_date,
+            on_date_change=self._handle_date_change,
+        )
+        await interaction.response.send_modal(modal)
+
+    async def _handle_date_change(self, interaction: discord.Interaction, new_date: str):
+        self.selected_date = new_date
+        self.rebuild_items()
+        await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)
+
     async def _reset_callback(self, interaction: discord.Interaction):
-        """Allows resetting selections to bring back the dropdowns."""
         self.selected_category = None
         self.selected_account = None
         self.rebuild_items()
@@ -221,9 +284,8 @@ class ExpenseView(discord.ui.View):
 
         if self.on_confirm_callback:
             try:
-                date_str = datetime.now().strftime("%Y-%m-%d")
                 await self.on_confirm_callback(
-                    date=date_str,
+                    date=self.selected_date,
                     description=self.description,
                     category=self.selected_category,
                     account=self.selected_account,

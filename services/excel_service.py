@@ -104,12 +104,60 @@ class ExcelService:
 
     def _save_cache(self):
         if self.token_cache.has_state_changed:
+            CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
             CACHE_FILE.write_text(self.token_cache.serialize(), encoding="utf-8")
 
     def _get_authority(self) -> str:
         return f"https://login.microsoftonline.com/{self.tenant_id}"
 
-    def get_access_token(self) -> str:
+    def is_authenticated(self) -> bool:
+        """
+        Checks if a valid account or token exists in the cache.
+        Reloads cache from disk to ensure cross-process synchronization.
+        """
+        self._load_cache()
+        app = msal.PublicClientApplication(
+            client_id=self.client_id,
+            authority=self._get_authority(),
+            token_cache=self.token_cache,
+        )
+        return len(app.get_accounts()) > 0
+
+    def initiate_device_login(self) -> Dict[str, Any]:
+        """
+        Initiates Microsoft Graph Device Code Flow and returns flow dictionary
+        containing 'user_code', 'verification_uri', 'message', 'expires_in'.
+        """
+        app = msal.PublicClientApplication(
+            client_id=self.client_id,
+            authority=self._get_authority(),
+            token_cache=self.token_cache,
+        )
+        flow = app.initiate_device_flow(scopes=SCOPES)
+        if "user_code" not in flow:
+            raise RuntimeError(f"Failed to initiate device flow: {flow}")
+        return flow
+
+    def complete_device_login(self, flow: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Blocks until user authorizes device flow or expires, then saves token cache.
+        """
+        app = msal.PublicClientApplication(
+            client_id=self.client_id,
+            authority=self._get_authority(),
+            token_cache=self.token_cache,
+        )
+        result = app.acquire_token_by_device_flow(flow)
+        if "access_token" in result:
+            self._save_cache()
+            self.refresh_cache()
+            return result
+        else:
+            err = result.get("error_description") or result.get("error") or "Authentication failed or timed out."
+            raise RuntimeError(err)
+
+    def get_access_token(self, allow_interactive: bool = False) -> str:
+        self._load_cache()
         app = msal.PublicClientApplication(
             client_id=self.client_id,
             authority=self._get_authority(),
@@ -123,17 +171,14 @@ class ExcelService:
                 self._save_cache()
                 return result["access_token"]
 
-        flow = app.initiate_device_flow(scopes=SCOPES)
-        if "user_code" not in flow:
-            raise RuntimeError(f"Failed to initiate device flow: {flow}")
+        if not allow_interactive:
+            raise RuntimeError("Microsoft 365 is not connected. Please run '!setup' in Discord to connect.")
 
+        flow = self.initiate_device_login()
         logger.info(flow["message"])
-        result = app.acquire_token_by_device_flow(flow)
-        if "access_token" in result:
-            self._save_cache()
-            return result["access_token"]
-        else:
-            raise RuntimeError(f"Authentication failed: {result.get('error_description')}")
+        result = self.complete_device_login(flow)
+        return result["access_token"]
+
 
     def _headers(self) -> Dict[str, str]:
         token = self.get_access_token()

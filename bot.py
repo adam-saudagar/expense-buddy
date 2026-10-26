@@ -141,15 +141,184 @@ async def on_ready():
     except Exception as e:
         logger.warning("Failed to sync slash commands: %s", e)
 
-    # Pre-fetch and cache categories and accounts from Excel
-    try:
-        categories = await asyncio.to_thread(excel_service.get_categories)
-        accounts = await asyncio.to_thread(excel_service.get_accounts)
-        logger.info("Loaded from Excel: %d categories, %d accounts", len(categories), len(accounts))
-    except Exception as e:
-        logger.error("Failed to load Excel data on startup: %s", e)
+    # Pre-fetch and cache categories and accounts from Excel if authenticated
+    if excel_service.is_authenticated():
+        try:
+            categories = await asyncio.to_thread(excel_service.get_categories)
+            accounts = await asyncio.to_thread(excel_service.get_accounts)
+            logger.info("Loaded from Excel: %d categories, %d accounts", len(categories), len(accounts))
+        except Exception as e:
+            logger.error("Failed to load Excel data on startup: %s", e)
+    else:
+        logger.warning(
+            "⚠️ Microsoft 365 is not yet connected! Type '%ssetup' in Discord to connect your Excel workbook.",
+            config.DISCORD_COMMAND_PREFIX,
+        )
 
     logger.info("=" * 55)
+
+
+class SetupLinkView(discord.ui.View):
+    def __init__(self, login_url: str):
+        super().__init__(timeout=900)
+        self.add_item(discord.ui.Button(label="Open Microsoft Login", url=login_url, style=discord.ButtonStyle.link))
+
+
+@bot.command(name="setup")
+async def setup_command(ctx: commands.Context, *args):
+    """
+    First-time setup / authentication command for Microsoft 365 Excel.
+    Usage:
+      !setup         -> Connects to Microsoft 365 (or shows current connection status)
+      !setup force   -> Forces re-authentication even if already connected
+    """
+    force = len(args) > 0 and args[0].lower() == "force"
+
+    if excel_service.is_authenticated() and not force:
+        cats = excel_service.get_categories()
+        accs = excel_service.get_accounts()
+        embed = discord.Embed(
+            title="🟢 Microsoft 365 Already Connected",
+            description=(
+                "Expense Buddy is already connected to your Excel workbook!\n\n"
+                f"• **Target Workbook**: `{config.EXCEL_FILE_PATH}`\n"
+                f"• **Accounts Loaded**: `{len(accs)}`\n"
+                f"• **Categories Loaded**: `{len(cats)}`\n\n"
+                f"To re-authenticate or switch Microsoft accounts, run `{config.DISCORD_COMMAND_PREFIX}setup force`."
+            ),
+            color=discord.Color.green(),
+        )
+        await ctx.reply(embed=embed)
+        return
+
+    init_msg = await ctx.reply("🔄 Initializing Microsoft 365 sign-in...")
+    try:
+        flow = await asyncio.to_thread(excel_service.initiate_device_login)
+    except Exception as e:
+        await init_msg.edit(content=f"❌ Failed to initiate Microsoft sign-in: {e}")
+        return
+
+    uri = flow.get("verification_uri", "https://microsoft.com/devicelogin")
+    user_code = flow.get("user_code", "")
+
+    embed = discord.Embed(
+        title="🔐 Link Office 365 Excel to Expense Buddy",
+        description=(
+            "Please complete this **one-time** sign-in to connect your Excel workbook:\n\n"
+            f"**1.** Click the button below or open [**{uri}**]({uri})\n\n"
+            f"**2.** Enter this code:\n"
+            f"```\n{user_code}\n```\n"
+            "**3.** Log in with your Microsoft account and click **Accept**.\n\n"
+            "⏳ *Waiting for you to authorize in your browser...*"
+        ),
+        color=discord.Color.blue(),
+    )
+    embed.set_footer(text="This code expires in 15 minutes. Token will be saved to storage.")
+    view = SetupLinkView(uri)
+    await init_msg.edit(content=None, embed=embed, view=view)
+
+    try:
+        await asyncio.to_thread(excel_service.complete_device_login, flow)
+        cats = excel_service.get_categories()
+        accs = excel_service.get_accounts()
+        success_embed = discord.Embed(
+            title="🎉 Microsoft 365 Connected Successfully!",
+            description=(
+                "✅ **Setup is complete!**\n\n"
+                "• **Token Saved**: Saved to storage volume (`.msal_token_cache.bin`).\n"
+                f"• **Target Workbook**: `{config.EXCEL_FILE_PATH}`\n"
+                f"• **Accounts Loaded**: `{len(accs)}`\n"
+                f"• **Categories Loaded**: `{len(cats)}`\n\n"
+                f"🚀 Both the **Discord Bot** (`{config.DISCORD_COMMAND_PREFIX}exp`) and the **Web Viewer Portal** are now operational!"
+            ),
+            color=discord.Color.brand_green(),
+        )
+        await init_msg.edit(embed=success_embed, view=None)
+    except Exception as e:
+        logger.error("Setup failed: %s", e)
+        err_embed = discord.Embed(
+            title="❌ Setup Failed or Timed Out",
+            description=f"{e}\n\nPlease run `{config.DISCORD_COMMAND_PREFIX}setup` again to retry.",
+            color=discord.Color.red(),
+        )
+        await init_msg.edit(embed=err_embed, view=None)
+
+
+@bot.tree.command(name="setup", description="Connect or re-authenticate Expense Buddy with Microsoft 365 Excel")
+@app_commands.describe(force="Force re-authentication even if already connected")
+async def slash_setup(interaction: discord.Interaction, force: bool = False):
+    """
+    Slash command version of setup.
+    """
+    if excel_service.is_authenticated() and not force:
+        cats = excel_service.get_categories()
+        accs = excel_service.get_accounts()
+        embed = discord.Embed(
+            title="🟢 Microsoft 365 Already Connected",
+            description=(
+                "Expense Buddy is already connected to your Excel workbook!\n\n"
+                f"• **Target Workbook**: `{config.EXCEL_FILE_PATH}`\n"
+                f"• **Accounts Loaded**: `{len(accs)}`\n"
+                f"• **Categories Loaded**: `{len(cats)}`\n\n"
+                "To re-authenticate, run `/setup force:True`."
+            ),
+            color=discord.Color.green(),
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=False)
+
+    try:
+        flow = await asyncio.to_thread(excel_service.initiate_device_login)
+    except Exception as e:
+        await interaction.followup.send(f"❌ Failed to initiate Microsoft sign-in: {e}")
+        return
+
+    uri = flow.get("verification_uri", "https://microsoft.com/devicelogin")
+    user_code = flow.get("user_code", "")
+
+    embed = discord.Embed(
+        title="🔐 Link Office 365 Excel to Expense Buddy",
+        description=(
+            "Please complete this **one-time** sign-in to connect your Excel workbook:\n\n"
+            f"**1.** Click the button below or open [**{uri}**]({uri})\n\n"
+            f"**2.** Enter this code:\n"
+            f"```\n{user_code}\n```\n"
+            "**3.** Log in with your Microsoft account and click **Accept**.\n\n"
+            "⏳ *Waiting for you to authorize in your browser...*"
+        ),
+        color=discord.Color.blue(),
+    )
+    embed.set_footer(text="This code expires in 15 minutes. Token will be saved to storage.")
+    view = SetupLinkView(uri)
+    await interaction.followup.send(embed=embed, view=view)
+
+    try:
+        await asyncio.to_thread(excel_service.complete_device_login, flow)
+        cats = excel_service.get_categories()
+        accs = excel_service.get_accounts()
+        success_embed = discord.Embed(
+            title="🎉 Microsoft 365 Connected Successfully!",
+            description=(
+                "✅ **Setup is complete!**\n\n"
+                "• **Token Saved**: Saved to storage volume (`.msal_token_cache.bin`).\n"
+                f"• **Target Workbook**: `{config.EXCEL_FILE_PATH}`\n"
+                f"• **Accounts Loaded**: `{len(accs)}`\n"
+                f"• **Categories Loaded**: `{len(cats)}`\n\n"
+                "🚀 Both the **Discord Bot** (`/exp`) and the **Web Viewer Portal** are now operational!"
+            ),
+            color=discord.Color.brand_green(),
+        )
+        await interaction.edit_original_response(embed=success_embed, view=None)
+    except Exception as e:
+        logger.error("Slash setup failed: %s", e)
+        err_embed = discord.Embed(
+            title="❌ Setup Failed or Timed Out",
+            description=f"{e}\n\nPlease run `/setup` again to retry.",
+            color=discord.Color.red(),
+        )
+        await interaction.edit_original_response(embed=err_embed, view=None)
 
 
 @bot.command(name="exp")
@@ -162,6 +331,10 @@ async def expense_command(ctx: commands.Context, *, args: str = ""):
         !exp Coffee 4.50 2026-10-18
         !exp yesterday Lunch 12.00
     """
+    if not excel_service.is_authenticated():
+        await ctx.reply(f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` first.")
+        return
+
     amount, description, date_str, error = parse_expense_args(args)
     if error:
         embed = discord.Embed(
@@ -177,7 +350,7 @@ async def expense_command(ctx: commands.Context, *, args: str = ""):
     accounts = await asyncio.to_thread(excel_service.get_accounts)
 
     if not categories or not accounts:
-        await ctx.reply("⚠️ Could not load categories or accounts from Excel. Try `!sync` first.")
+        await ctx.reply(f"⚠️ Could not load categories or accounts from Excel. Try `{config.DISCORD_COMMAND_PREFIX}sync` or `{config.DISCORD_COMMAND_PREFIX}setup`.")
         return
 
     # Create the interactive view
@@ -206,6 +379,13 @@ async def slash_exp(interaction: discord.Interaction, amount: float, description
     """
     Slash command version: /exp amount:12.50 description:Lunch date:2026-10-18
     """
+    if not excel_service.is_authenticated():
+        await interaction.response.send_message(
+            f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` or `/setup` first.",
+            ephemeral=True,
+        )
+        return
+
     if amount <= 0:
         await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
         return
@@ -249,6 +429,10 @@ async def sync_command(ctx: commands.Context):
     """
     Reloads categories and accounts from the live Excel sheet.
     """
+    if not excel_service.is_authenticated():
+        await ctx.reply(f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` first.")
+        return
+
     msg = await ctx.reply("🔄 Syncing categories and accounts from Office 365 Excel...")
     try:
         await asyncio.to_thread(excel_service.refresh_cache)
@@ -260,6 +444,7 @@ async def sync_command(ctx: commands.Context):
     except Exception as e:
         logger.error("Sync failed: %s", e)
         await msg.edit(content=f"❌ Sync failed: {e}")
+
 
 
 def main():

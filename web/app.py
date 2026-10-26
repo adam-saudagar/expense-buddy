@@ -139,6 +139,17 @@ async def login_action(
     - If valid: sets session and instructs HTMX to redirect to '/' via HX-Redirect.
     - If invalid: returns partial HTML error banner into '#error-container'.
     """
+    # Check if Microsoft 365 is connected
+    if not excel_service.is_authenticated():
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/login_error.html",
+            context={
+                "error_message": "Microsoft 365 is not connected yet. Please run '!setup' in Discord to complete first-time authentication.",
+            },
+            status_code=200,
+        )
+
     canonical_user = excel_service.authenticate_viewer(username, password)
     if canonical_user:
         request.session["viewer"] = canonical_user
@@ -153,6 +164,7 @@ async def login_action(
         },
         status_code=200,
     )
+
 
 
 def filter_and_paginate_transactions(

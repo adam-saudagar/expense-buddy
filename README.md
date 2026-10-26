@@ -213,9 +213,24 @@ Access the portal locally or in production at `http://localhost:8000` (or your c
 
 ## 💬 Discord Bot Usage
 
+### First-Time Setup / Connect Excel 🔐
+When deploying to a new server or Docker container, connect your Microsoft 365 account directly from Discord:
+
+```text
+!setup
+```
+*(or `/setup`)*
+
+1. The bot will send a link button to `https://microsoft.com/devicelogin` and a one-time code.
+2. Click the link and enter the code in your browser.
+3. Once approved, the bot saves the authentication token into the persistent Docker volume (`expense_buddy_data`), enabling both the **Discord Bot** and the **Web Viewer Portal** instantly!
+4. To re-link or change accounts later: `!setup force`.
+
+---
 
 ### Log an Expense
 In any Discord channel the bot has access to:
+
 
 ```text
 !exp Coffee 4.50

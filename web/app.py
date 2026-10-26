@@ -27,6 +27,55 @@ app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, max_age=86400 *
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
+
+def format_currency(val: float, currency: str = "") -> str:
+    symbols = {
+        "INR": "₹",
+        "EUR": "€",
+        "USD": "$",
+        "CAD": "CA$",
+        "GBP": "£",
+    }
+    sym = symbols.get((currency or "").upper(), (currency + " ") if currency else "")
+    formatted_num = f"{abs(val):,.2f}"
+    if val < 0:
+        return f"-{sym}{formatted_num}"
+    return f"{sym}{formatted_num}"
+
+
+def currency_symbol(currency: str) -> str:
+    symbols = {
+        "INR": "₹",
+        "EUR": "€",
+        "USD": "$",
+        "CAD": "CA$",
+        "GBP": "£",
+    }
+    return symbols.get((currency or "").upper(), currency)
+
+
+def format_number(val: float) -> str:
+    return f"{val:,.2f}"
+
+
+templates.env.filters["format_currency"] = format_currency
+templates.env.filters["currency_symbol"] = currency_symbol
+templates.env.filters["format_number"] = format_number
+
+
+def compute_currency_totals(accounts: list) -> dict:
+    totals = {}
+    for acc in accounts:
+        curr = acc.get("currency", "EUR") or "EUR"
+        if curr not in totals:
+            totals[curr] = {"balance": 0.0, "total_in": 0.0, "total_out": 0.0, "count": 0}
+        totals[curr]["balance"] += float(acc.get("current_balance", 0.0) or 0.0)
+        totals[curr]["total_in"] += float(acc.get("total_in", 0.0) or 0.0)
+        totals[curr]["total_out"] += float(acc.get("total_out", 0.0) or 0.0)
+        totals[curr]["count"] += 1
+    return totals
+
+
 # Shared Excel service
 excel_service = ExcelService()
 
@@ -78,11 +127,39 @@ async def dashboard_page(request: Request):
     if not viewer:
         return RedirectResponse(url="/login", status_code=303)
 
+    accounts = excel_service.get_viewer_accounts(viewer)
+    currency_totals = compute_currency_totals(accounts)
+
     return templates.TemplateResponse(
         request=request,
         name="dashboard.html",
         context={
             "viewer": viewer,
+            "accounts": accounts,
+            "currency_totals": currency_totals,
+        },
+    )
+
+
+@app.get("/partials/accounts", response_class=HTMLResponse)
+async def partial_accounts(request: Request):
+    """
+    HTMX partial endpoint to refresh accounts and KPI balances.
+    """
+    viewer = request.session.get("viewer")
+    if not viewer:
+        return Response(content="", headers={"HX-Redirect": "/login"})
+
+    accounts = excel_service.get_viewer_accounts(viewer)
+    currency_totals = compute_currency_totals(accounts)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/accounts_grid.html",
+        context={
+            "viewer": viewer,
+            "accounts": accounts,
+            "currency_totals": currency_totals,
         },
     )
 

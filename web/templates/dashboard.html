@@ -3,7 +3,7 @@
 {% block title %}Dashboard | Expense Buddy Viewer Portal{% endblock %}
 
 {% block content %}
-<div class="min-h-screen flex flex-col bg-slate-950">
+<div class="min-h-screen flex flex-col bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/20 via-slate-950 to-slate-950">
     <!-- Navbar -->
     <header class="border-b border-slate-800 bg-slate-900/60 backdrop-blur-xl sticky top-0 z-30">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -15,21 +15,24 @@
                 </div>
                 <div>
                     <span class="text-sm font-bold text-white tracking-tight">Expense Buddy</span>
-                    <span class="text-xs text-indigo-400 ml-1.5 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 font-medium">Viewer</span>
+                    <span class="text-xs text-indigo-400 ml-1.5 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 font-medium">Viewer Portal</span>
                 </div>
             </div>
 
             <div class="flex items-center gap-4">
-                <div class="flex items-center gap-2 text-sm text-slate-300">
+                <div class="flex items-center gap-2 text-sm text-slate-300 bg-slate-800/60 border border-slate-700/60 px-3 py-1.5 rounded-xl">
                     <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                     <span class="font-medium capitalize">{{ viewer }}</span>
                 </div>
-                <form action="/logout" method="post">
+                <form action="/logout" method="post" class="inline">
                     <button 
                         type="submit" 
-                        class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
+                        class="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-all shadow-sm flex items-center gap-1.5"
                     >
-                        Sign Out
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                        </svg>
+                        <span>Sign Out</span>
                     </button>
                 </form>
             </div>
@@ -38,12 +41,61 @@
 
     <!-- Main Content -->
     <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
-        <!-- Step 2 Verification Banner -->
-        <div class="p-6 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 mb-8">
-            <h2 class="text-lg font-bold text-white">✅ Authentication Successful!</h2>
-            <p class="text-sm text-slate-300 mt-1">
-                You are securely logged in as <span class="text-indigo-400 font-semibold capitalize">{{ viewer }}</span>. Session cookies and HTMX login verified.
-            </p>
+        <!-- Page Title & Live Refresh Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+                    <span>Assigned Accounts</span>
+                </h1>
+                <p class="text-sm text-slate-400 mt-1">
+                    Live balance overview and cash flow synced with your Excel workbook.
+                </p>
+            </div>
+
+            <!-- Refresh Button via HTMX -->
+            <div class="flex items-center gap-3">
+                <button 
+                    hx-get="/partials/accounts" 
+                    hx-target="#accounts-container" 
+                    hx-swap="innerHTML"
+                    hx-indicator="#refresh-indicator"
+                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-200 bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                >
+                    <svg id="refresh-indicator" class="htmx-indicator animate-spin w-3.5 h-3.5 text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                    <svg class="w-3.5 h-3.5 text-slate-400 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Refresh Balances</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Accounts Container Target for HTMX -->
+        <div id="accounts-container">
+            {% include "partials/accounts_grid.html" %}
+        </div>
+
+        <!-- Section Callout: Step 4 Preview -->
+        <div class="mt-12 p-6 rounded-2xl bg-slate-900/40 border border-slate-800/80 backdrop-blur-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <div class="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-white">Transactions Table</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Interactive transaction history with live search and account filtering will be rendered here in Step 4.
+                    </p>
+                </div>
+            </div>
+            <span class="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 border border-indigo-500/20 text-indigo-300">
+                Next: Step 4
+            </span>
         </div>
     </main>
 </div>

@@ -155,8 +155,49 @@ async def login_action(
     )
 
 
+def filter_and_paginate_transactions(
+    all_txs: list,
+    q: Optional[str] = None,
+    account: Optional[str] = None,
+    direction: Optional[str] = None,
+    page: int = 1,
+    per_page: int = 25,
+) -> tuple:
+    filtered = all_txs
+    if account and account.strip():
+        acc_lower = account.strip().lower()
+        filtered = [
+            tx for tx in filtered
+            if tx.get("from_account", "").lower() == acc_lower or tx.get("to_account", "").lower() == acc_lower
+        ]
+    if direction and direction.strip():
+        dir_lower = direction.strip().lower()
+        filtered = [tx for tx in filtered if tx.get("direction", "").lower() == dir_lower]
+    if q and q.strip():
+        search_terms = q.strip().lower().split()
+        def matches(tx):
+            content = f"{tx.get('description', '')} {tx.get('category', '')} {tx.get('date', '')} {tx.get('from_account', '')} {tx.get('to_account', '')}".lower()
+            return all(term in content for term in search_terms)
+        filtered = [tx for tx in filtered if matches(tx)]
+
+    total_count = len(filtered)
+    total_pages = max(1, (total_count + per_page - 1) // per_page)
+    current_page = max(1, min(page, total_pages))
+    start_idx = (current_page - 1) * per_page
+    end_idx = start_idx + per_page
+    paginated_txs = filtered[start_idx:end_idx]
+
+    return paginated_txs, total_count, total_pages, current_page
+
+
 @app.get("/", response_class=HTMLResponse)
-async def dashboard_page(request: Request):
+async def dashboard_page(
+    request: Request,
+    q: Optional[str] = None,
+    account: Optional[str] = None,
+    direction: Optional[str] = None,
+    page: int = 1,
+):
     """
     Protected dashboard page for authenticated viewers.
     """
@@ -168,6 +209,12 @@ async def dashboard_page(request: Request):
     accounts = excel_service.get_viewer_accounts(viewer)
     currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
 
+    viewer_account_names = [a["name"] for a in accounts]
+    all_txs = excel_service.get_viewer_transactions(viewer_account_names)
+    paginated_txs, total_count, total_pages, current_page = filter_and_paginate_transactions(
+        all_txs, q=q, account=account, direction=direction, page=page, per_page=25
+    )
+
     return templates.TemplateResponse(
         request=request,
         name="dashboard.html",
@@ -176,6 +223,14 @@ async def dashboard_page(request: Request):
             "is_admin": is_admin,
             "accounts": accounts,
             "currency_totals": currency_totals,
+            "transactions": paginated_txs,
+            "total_count": total_count,
+            "total_pages": total_pages,
+            "current_page": current_page,
+            "query": q or "",
+            "selected_account": account or "",
+            "selected_direction": direction or "",
+            "viewer_account_names": viewer_account_names,
         },
     )
 
@@ -190,7 +245,7 @@ async def partial_accounts(request: Request):
         return Response(content="", headers={"HX-Redirect": "/login"})
 
     is_admin = viewer.lower() == "admin"
-    accounts = excel_service.get_viewer_accounts(viewer)
+    accounts = excel_service.get_viewer_accounts(viewer, force_refresh=True)
     currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
 
     return templates.TemplateResponse(
@@ -201,6 +256,48 @@ async def partial_accounts(request: Request):
             "is_admin": is_admin,
             "accounts": accounts,
             "currency_totals": currency_totals,
+        },
+    )
+
+
+@app.get("/partials/transactions", response_class=HTMLResponse)
+async def partial_transactions(
+    request: Request,
+    q: Optional[str] = None,
+    account: Optional[str] = None,
+    direction: Optional[str] = None,
+    page: int = 1,
+):
+    """
+    HTMX partial endpoint to filter and paginate transaction history.
+    """
+    viewer = request.session.get("viewer")
+    if not viewer:
+        return Response(content="", headers={"HX-Redirect": "/login"})
+
+    is_admin = viewer.lower() == "admin"
+    accounts = excel_service.get_viewer_accounts(viewer)
+    viewer_account_names = [a["name"] for a in accounts]
+
+    all_txs = excel_service.get_viewer_transactions(viewer_account_names)
+    paginated_txs, total_count, total_pages, current_page = filter_and_paginate_transactions(
+        all_txs, q=q, account=account, direction=direction, page=page, per_page=25
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/transactions_table.html",
+        context={
+            "viewer": viewer,
+            "is_admin": is_admin,
+            "transactions": paginated_txs,
+            "total_count": total_count,
+            "total_pages": total_pages,
+            "current_page": current_page,
+            "query": q or "",
+            "selected_account": account or "",
+            "selected_direction": direction or "",
+            "viewer_account_names": viewer_account_names,
         },
     )
 

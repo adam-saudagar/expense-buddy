@@ -78,25 +78,93 @@
             {% include "partials/accounts_grid.html" %}
         </div>
 
-        <!-- Section Callout: Step 4 Preview -->
-        <div class="mt-12 p-6 rounded-2xl bg-slate-900/40 border border-slate-800/80 backdrop-blur-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div class="flex items-center gap-4">
-                <div class="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-                    </svg>
-                </div>
+        <!-- Transactions History Section (Step 4) -->
+        <section class="mt-14 space-y-5">
+            <!-- Section Header & Filter Toolbar -->
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div>
-                    <h3 class="text-sm font-bold text-white">Transactions Table</h3>
+                    <h2 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                        <span>Transaction History</span>
+                    </h2>
                     <p class="text-xs text-slate-400 mt-0.5">
-                        Interactive transaction history with live search and account filtering will be rendered here in Step 4.
+                        Search and filter transactions synced across your assigned accounts.
                     </p>
                 </div>
+
+                <!-- Live HTMX Filter Toolbar -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <!-- Search Input -->
+                    <div class="relative flex-1 sm:w-64">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            </svg>
+                        </div>
+                        <input 
+                            type="search" 
+                            id="search-input" 
+                            name="q"
+                            value="{{ query or '' }}"
+                            placeholder="Search description, category..." 
+                            hx-get="/partials/transactions"
+                            hx-target="#transactions-table-container"
+                            hx-include="#account-select, #direction-select"
+                            hx-trigger="keyup changed delay:300ms, search"
+                            hx-indicator="#table-indicator"
+                            class="w-full bg-slate-900/80 border border-slate-700/80 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-colors"
+                        />
+                    </div>
+
+                    <!-- Account Filter Dropdown -->
+                    <select 
+                        id="account-select" 
+                        name="account"
+                        hx-get="/partials/transactions"
+                        hx-target="#transactions-table-container"
+                        hx-include="#search-input, #direction-select"
+                        hx-trigger="change"
+                        hx-indicator="#table-indicator"
+                        class="bg-slate-900/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-colors"
+                    >
+                        <option value="">All Accounts</option>
+                        {% for acc in accounts %}
+                        <option value="{{ acc.name }}" {% if selected_account == acc.name %}selected{% endif %}>
+                            {{ acc.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+
+                    <!-- Flow Filter Dropdown -->
+                    <select 
+                        id="direction-select" 
+                        name="direction"
+                        hx-get="/partials/transactions"
+                        hx-target="#transactions-table-container"
+                        hx-include="#search-input, #account-select"
+                        hx-trigger="change"
+                        hx-indicator="#table-indicator"
+                        class="bg-slate-900/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-colors"
+                    >
+                        <option value="">All Flows</option>
+                        <option value="incoming" {% if selected_direction == 'incoming' %}selected{% endif %}>Inflow (+)</option>
+                        <option value="outgoing" {% if selected_direction == 'outgoing' %}selected{% endif %}>Outflow (-)</option>
+                    </select>
+
+                    <!-- Spinner Indicator -->
+                    <div id="table-indicator" class="htmx-indicator flex items-center justify-center pl-1">
+                        <svg class="animate-spin w-4 h-4 text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                        </svg>
+                    </div>
+                </div>
             </div>
-            <span class="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 border border-indigo-500/20 text-indigo-300">
-                Next: Step 4
-            </span>
-        </div>
+
+            <!-- Table Container Swapped by HTMX -->
+            <div id="transactions-table-container">
+                {% include "partials/transactions_table.html" %}
+            </div>
+        </section>
     </main>
 </div>
 {% endblock %}

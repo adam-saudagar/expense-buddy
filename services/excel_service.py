@@ -1,9 +1,10 @@
 import re
 import json
+import time
 import logging
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import msal
 import requests
 
@@ -85,6 +86,7 @@ class ExcelService:
         self._accounts_cache: Optional[List[str]] = None
         self._columns_cache: Dict[str, List[str]] = {}
         self._account_types_cache: Optional[Dict[str, str]] = None
+        self._table_rows_cache: Dict[str, Tuple[float, List[List[Any]]]] = {}
 
     def _load_cache(self):
         # Fallback migration if cache exists in BASE_DIR but not DATA_DIR
@@ -160,7 +162,13 @@ class ExcelService:
         self._columns_cache[table_name] = cols
         return cols
 
-    def get_table_rows(self, table_name: str) -> List[List[Any]]:
+    def get_table_rows(self, table_name: str, force_refresh: bool = False) -> List[List[Any]]:
+        now = time.time()
+        if not force_refresh and table_name in self._table_rows_cache:
+            cache_time, cached_rows = self._table_rows_cache[table_name]
+            if now - cache_time < 30:  # 30-second cache TTL
+                return cached_rows
+
         url = f"{self._get_item_url_prefix()}/tables/{table_name}/rows"
         res = requests.get(url, headers=self._headers(), timeout=20)
         res.raise_for_status()
@@ -168,6 +176,7 @@ class ExcelService:
         for row in res.json().get("value", []):
             values = row.get("values", [[]])[0]
             rows.append(values)
+        self._table_rows_cache[table_name] = (now, rows)
         return rows
 
     def get_categories(self, force_refresh: bool = False) -> List[str]:
@@ -277,7 +286,7 @@ class ExcelService:
             logger.error("Failed to fetch account types: %s", e)
             return self._account_types_cache or {}
 
-    def get_viewer_accounts(self, username: str) -> List[Dict[str, Any]]:
+    def get_viewer_accounts(self, username: str, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """
         Returns all accounts from the Accounts table assigned to this viewer.
         Columns: ['Account Name', 'Currency', 'Initial', 'Total In', 'Total Out', 'Current Balance', 'Description', 'Viewer']
@@ -293,10 +302,10 @@ class ExcelService:
         """
         clean_user = username.strip().lower()
         is_admin = clean_user == "admin"
-        account_types = self.get_account_types()
+        account_types = self.get_account_types(force_refresh=force_refresh)
 
         try:
-            rows = self.get_table_rows("Accounts")
+            rows = self.get_table_rows("Accounts", force_refresh=force_refresh)
             viewer_accounts = []
             for r in rows:
                 viewer_field = str(r[7]).strip().lower() if len(r) > 7 and r[7] else ""
@@ -379,14 +388,21 @@ class ExcelService:
             logger.error("Failed to fetch viewer accounts for %s: %s", username, e)
             return []
 
-    def get_viewer_transactions(self, account_names: List[str]) -> List[Dict[str, Any]]:
+    def get_viewer_transactions(self, account_names: List[str], force_refresh: bool = False) -> List[Dict[str, Any]]:
         """
         Returns all transactions where From Account or To Account is in account_names.
         Returned in reverse chronological order (newest first).
         """
         acc_set = {a.strip().lower() for a in account_names}
+        account_currency_map: Dict[str, str] = {}
+        for acc in self.get_table_rows("Accounts", force_refresh=force_refresh):
+            if acc and str(acc[0]).strip():
+                acc_name = str(acc[0]).strip().lower()
+                curr = str(acc[1]).strip() if len(acc) > 1 and acc[1] else "EUR"
+                account_currency_map[acc_name] = curr
+
         try:
-            rows = self.get_table_rows("Transactions")
+            rows = self.get_table_rows("Transactions", force_refresh=force_refresh)
             matched = []
             for r in rows:
                 if len(r) < 7:
@@ -408,18 +424,29 @@ class ExcelService:
                     amount = float(r[6]) if isinstance(r[6], (int, float)) else 0.0
                     target_amount = float(r[7]) if len(r) > 7 and isinstance(r[7], (int, float)) else amount
 
-                    # Direction relative to the viewer's account
-                    direction = "incoming" if is_to and not is_from else "outgoing"
+                    # Direction and currency
+                    if is_from and is_to:
+                        direction = "transfer"
+                        tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
+                        display_amount = amount
+                    elif is_to:
+                        direction = "incoming"
+                        tx_currency = account_currency_map.get(to_acc.lower(), "EUR")
+                        display_amount = target_amount if target_amount > 0 else amount
+                    else:
+                        direction = "outgoing"
+                        tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
+                        display_amount = amount
 
                     matched.append({
                         "date": date_str,
-                        "description": str(r[1]).strip() if r[1] else "",
+                        "description": str(r[1]).strip() if r[1] else "Expense",
                         "type": str(r[2]).strip() if r[2] else "Expense",
-                        "category": str(r[3]).strip() if r[3] else "",
+                        "category": str(r[3]).strip() if r[3] else "General",
                         "from_account": from_acc,
                         "to_account": to_acc,
-                        "amount": amount,
-                        "target_amount": target_amount,
+                        "amount": display_amount,
+                        "currency": tx_currency,
                         "direction": direction,
                     })
 
@@ -521,4 +548,5 @@ class ExcelService:
 
         res = requests.post(url, headers=self._headers(), json=payload, timeout=25)
         res.raise_for_status()
+        self._table_rows_cache.pop("Transactions", None)
         return res.json()

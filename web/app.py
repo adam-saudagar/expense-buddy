@@ -63,16 +63,50 @@ templates.env.filters["currency_symbol"] = currency_symbol
 templates.env.filters["format_number"] = format_number
 
 
-def compute_currency_totals(accounts: list) -> dict:
+def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
     totals = {}
     for acc in accounts:
         curr = acc.get("currency", "EUR") or "EUR"
         if curr not in totals:
-            totals[curr] = {"balance": 0.0, "total_in": 0.0, "total_out": 0.0, "count": 0}
-        totals[curr]["balance"] += float(acc.get("current_balance", 0.0) or 0.0)
+            totals[curr] = {
+                "balance": 0.0,
+                "viewer_net": 0.0,
+                "total_in": 0.0,
+                "total_out": 0.0,
+                "count": 0,
+            }
+        bal = float(acc.get("current_balance", 0.0) or 0.0)
+        acc_type = acc.get("account_type", "current")
+
+        totals[curr]["balance"] += bal
         totals[curr]["total_in"] += float(acc.get("total_in", 0.0) or 0.0)
         totals[curr]["total_out"] += float(acc.get("total_out", 0.0) or 0.0)
         totals[curr]["count"] += 1
+
+        # Perspective adjustment for viewer net position:
+        if not is_admin:
+            if acc_type == "recievable":
+                totals[curr]["viewer_net"] -= bal
+            else:
+                totals[curr]["viewer_net"] += bal
+        else:
+            if acc_type == "payable":
+                totals[curr]["viewer_net"] -= bal
+            else:
+                totals[curr]["viewer_net"] += bal
+
+    for curr, data in totals.items():
+        net = data["viewer_net"]
+        if abs(net) < 0.001:
+            data["color"] = "neutral"
+            data["label"] = "Settled"
+        elif net > 0:
+            data["color"] = "emerald"
+            data["label"] = "Net Asset / Credit" if not is_admin else "Net Surplus"
+        else:
+            data["color"] = "rose"
+            data["label"] = "Net Due" if not is_admin else "Net Deficit"
+
     return totals
 
 
@@ -127,14 +161,16 @@ async def dashboard_page(request: Request):
     if not viewer:
         return RedirectResponse(url="/login", status_code=303)
 
+    is_admin = viewer.lower() == "admin"
     accounts = excel_service.get_viewer_accounts(viewer)
-    currency_totals = compute_currency_totals(accounts)
+    currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
 
     return templates.TemplateResponse(
         request=request,
         name="dashboard.html",
         context={
             "viewer": viewer,
+            "is_admin": is_admin,
             "accounts": accounts,
             "currency_totals": currency_totals,
         },
@@ -150,14 +186,16 @@ async def partial_accounts(request: Request):
     if not viewer:
         return Response(content="", headers={"HX-Redirect": "/login"})
 
+    is_admin = viewer.lower() == "admin"
     accounts = excel_service.get_viewer_accounts(viewer)
-    currency_totals = compute_currency_totals(accounts)
+    currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
 
     return templates.TemplateResponse(
         request=request,
         name="partials/accounts_grid.html",
         context={
             "viewer": viewer,
+            "is_admin": is_admin,
             "accounts": accounts,
             "currency_totals": currency_totals,
         },

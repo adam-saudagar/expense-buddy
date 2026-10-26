@@ -84,6 +84,7 @@ class ExcelService:
         self._categories_cache: Optional[List[str]] = None
         self._accounts_cache: Optional[List[str]] = None
         self._columns_cache: Dict[str, List[str]] = {}
+        self._account_types_cache: Optional[Dict[str, str]] = None
 
     def _load_cache(self):
         # Fallback migration if cache exists in BASE_DIR but not DATA_DIR
@@ -236,25 +237,142 @@ class ExcelService:
                 return v["username"]
         return None
 
+    def get_account_types(self, force_refresh: bool = False) -> Dict[str, str]:
+        """
+        Returns a mapping of account_name.lower() -> account_type:
+        'recievable', 'payable', 'current', 'saving'.
+        Discovered dynamically from workbook tables (e.g. Table6, Table12, Current, Table13).
+        """
+        if not force_refresh and self._account_types_cache is not None:
+            return self._account_types_cache
+
+        type_headers = {
+            "recievables": "recievable",
+            "receivables": "recievable",
+            "payables": "payable",
+            "current": "current",
+            "savings": "saving",
+            "saving": "saving",
+        }
+
+        account_types: Dict[str, str] = {}
+        try:
+            tables = self.list_tables()
+            for t in tables:
+                name = t.get("name")
+                cols = self.get_table_columns(name)
+                if not cols:
+                    continue
+                first_col = cols[0].strip().lower()
+                if first_col in type_headers:
+                    cat = type_headers[first_col]
+                    rows = self.get_table_rows(name)
+                    for r in rows:
+                        if r and str(r[0]).strip():
+                            account_types[str(r[0]).strip().lower()] = cat
+
+            self._account_types_cache = account_types
+            return account_types
+        except Exception as e:
+            logger.error("Failed to fetch account types: %s", e)
+            return self._account_types_cache or {}
+
     def get_viewer_accounts(self, username: str) -> List[Dict[str, Any]]:
         """
         Returns all accounts from the Accounts table assigned to this viewer.
         Columns: ['Account Name', 'Currency', 'Initial', 'Total In', 'Total Out', 'Current Balance', 'Description', 'Viewer']
+        Enriches each account with perspective-aware color, classification, and status labels:
+        - Non-admin:
+          * Recievable: positive is RED (they owe), negative is GREEN (they overpaid/credit)
+          * Payable: positive is GREEN (they receive), negative is RED
+          * Current / Saving: positive is GREEN, negative is RED
+        - Admin:
+          * Recievable: positive is GREEN (asset), negative is RED
+          * Payable: positive is RED (liability), negative is GREEN
+          * Current / Saving: positive is GREEN, negative is RED
         """
         clean_user = username.strip().lower()
+        is_admin = clean_user == "admin"
+        account_types = self.get_account_types()
+
         try:
             rows = self.get_table_rows("Accounts")
             viewer_accounts = []
             for r in rows:
-                if len(r) > 7 and str(r[7]).strip().lower() == clean_user:
+                viewer_field = str(r[7]).strip().lower() if len(r) > 7 and r[7] else ""
+
+                if is_admin or (viewer_field == clean_user):
+                    acc_name = str(r[0]).strip()
+                    acc_type = account_types.get(acc_name.lower(), "current")
+                    raw_bal = r[5] if len(r) > 5 else 0.0
+                    balance = float(raw_bal) if isinstance(raw_bal, (int, float)) else 0.0
+
+                    # Perspective calculation:
+                    if is_admin:
+                        if acc_type == "recievable":
+                            is_positive_good = True
+                        elif acc_type == "payable":
+                            is_positive_good = False
+                        else:
+                            is_positive_good = True
+                    else:
+                        if acc_type == "recievable":
+                            is_positive_good = False
+                        elif acc_type == "payable":
+                            is_positive_good = True
+                        else:
+                            is_positive_good = True
+
+                    # Color assignment: 'emerald' (green), 'rose' (red), 'neutral' (slate)
+                    if abs(balance) < 0.001:
+                        color = "neutral"
+                        status_label = "Settled"
+                    elif balance > 0:
+                        color = "emerald" if is_positive_good else "rose"
+                        if not is_admin:
+                            if acc_type == "recievable":
+                                status_label = "Amount Due"
+                            elif acc_type == "payable":
+                                status_label = "To Receive"
+                            else:
+                                status_label = "Available"
+                        else:
+                            if acc_type == "recievable":
+                                status_label = "Receivable"
+                            elif acc_type == "payable":
+                                status_label = "Payable"
+                            else:
+                                status_label = "Available"
+                    else:
+                        color = "rose" if is_positive_good else "emerald"
+                        if not is_admin:
+                            if acc_type == "recievable":
+                                status_label = "Credit / Overpaid"
+                            elif acc_type == "payable":
+                                status_label = "Amount Due"
+                            else:
+                                status_label = "Overdrawn"
+                        else:
+                            if acc_type == "recievable":
+                                status_label = "Overpaid"
+                            elif acc_type == "payable":
+                                status_label = "Credit"
+                            else:
+                                status_label = "Overdrawn"
+
                     viewer_accounts.append({
-                        "name": str(r[0]).strip(),
+                        "name": acc_name,
                         "currency": str(r[1]).strip() if len(r) > 1 and r[1] else "EUR",
                         "initial": float(r[2]) if len(r) > 2 and isinstance(r[2], (int, float)) else 0.0,
                         "total_in": float(r[3]) if len(r) > 3 and isinstance(r[3], (int, float)) else 0.0,
                         "total_out": float(r[4]) if len(r) > 4 and isinstance(r[4], (int, float)) else 0.0,
-                        "current_balance": float(r[5]) if len(r) > 5 and isinstance(r[5], (int, float)) else 0.0,
+                        "current_balance": balance,
                         "description": str(r[6]).strip() if len(r) > 6 and r[6] else "",
+                        "account_type": acc_type,
+                        "is_positive_good": is_positive_good,
+                        "color": color,
+                        "status_label": status_label,
+                        "viewer": viewer_field,
                     })
             return viewer_accounts
         except Exception as e:

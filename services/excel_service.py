@@ -388,10 +388,20 @@ class ExcelService:
             logger.error("Failed to fetch viewer accounts for %s: %s", username, e)
             return []
 
-    def get_viewer_transactions(self, account_names: List[str], force_refresh: bool = False) -> List[Dict[str, Any]]:
+    def get_viewer_transactions(
+        self,
+        account_names: List[str],
+        is_admin: bool = False,
+        force_refresh: bool = False,
+    ) -> List[Dict[str, Any]]:
         """
         Returns all transactions where From Account or To Account is in account_names.
         Returned in reverse chronological order (newest first).
+        - For non-admin accounts:
+          * If account is receivable, direction is inverted (incoming to receivable -> outflow/debt; outgoing from receivable -> inflow/credit).
+          * Accounts not assigned to the viewer are concealed from display_account.
+        - For admin accounts:
+          * Standard accounting direction and full route display are preserved.
         """
         acc_set = {a.strip().lower() for a in account_names}
         account_currency_map: Dict[str, str] = {}
@@ -400,6 +410,8 @@ class ExcelService:
                 acc_name = str(acc[0]).strip().lower()
                 curr = str(acc[1]).strip() if len(acc) > 1 and acc[1] else "EUR"
                 account_currency_map[acc_name] = curr
+
+        account_types = self.get_account_types(force_refresh=force_refresh)
 
         try:
             rows = self.get_table_rows("Transactions", force_refresh=force_refresh)
@@ -413,42 +425,79 @@ class ExcelService:
                 is_from = from_acc.lower() in acc_set
                 is_to = to_acc.lower() in acc_set
 
-                if is_from or is_to:
-                    # Format date
-                    s = r[0]
-                    if isinstance(s, (int, float)):
-                        date_str = (EXCEL_EPOCH + timedelta(days=s)).strftime("%Y-%m-%d")
+                if not (is_from or is_to):
+                    continue
+
+                # Format date
+                s = r[0]
+                if isinstance(s, (int, float)):
+                    date_str = (EXCEL_EPOCH + timedelta(days=s)).strftime("%Y-%m-%d")
+                else:
+                    date_str = str(s).strip()
+
+                amount = float(r[6]) if isinstance(r[6], (int, float)) else 0.0
+                target_amount = float(r[7]) if len(r) > 7 and isinstance(r[7], (int, float)) else amount
+
+                # Direction, currency, and display_account resolution:
+                if is_from and is_to:
+                    # Internal transfer between two accounts belonging to the viewer
+                    direction = "transfer"
+                    tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
+                    display_amount = amount
+                    display_account = f"{from_acc} ➔ {to_acc}"
+                    viewer_account = from_acc
+                elif is_to:
+                    # Money transferred TO viewer's account
+                    viewer_account = to_acc
+                    tx_currency = account_currency_map.get(to_acc.lower(), "EUR")
+                    display_amount = target_amount if target_amount > 0 else amount
+
+                    to_acc_type = account_types.get(to_acc.lower(), "current")
+                    if to_acc_type == "recievable" and not is_admin:
+                        # For viewer: money into receivable means debt increased -> outflow
+                        direction = "outgoing"
                     else:
-                        date_str = str(s).strip()
-
-                    amount = float(r[6]) if isinstance(r[6], (int, float)) else 0.0
-                    target_amount = float(r[7]) if len(r) > 7 and isinstance(r[7], (int, float)) else amount
-
-                    # Direction and currency
-                    if is_from and is_to:
-                        direction = "transfer"
-                        tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
-                        display_amount = amount
-                    elif is_to:
                         direction = "incoming"
-                        tx_currency = account_currency_map.get(to_acc.lower(), "EUR")
-                        display_amount = target_amount if target_amount > 0 else amount
+
+                    if not is_admin:
+                        # Conceal external unassigned account
+                        display_account = to_acc
+                    else:
+                        display_account = f"{from_acc} ➔ {to_acc}" if from_acc and from_acc != "-" else to_acc
+                else:
+                    # Money transferred FROM viewer's account (is_from)
+                    viewer_account = from_acc
+                    tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
+                    display_amount = amount
+
+                    from_acc_type = account_types.get(from_acc.lower(), "current")
+                    if from_acc_type == "recievable" and not is_admin:
+                        # For viewer: money from receivable (e.g. pay back / credit) -> inflow
+                        direction = "incoming"
                     else:
                         direction = "outgoing"
-                        tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
-                        display_amount = amount
 
-                    matched.append({
-                        "date": date_str,
-                        "description": str(r[1]).strip() if r[1] else "Expense",
-                        "type": str(r[2]).strip() if r[2] else "Expense",
-                        "category": str(r[3]).strip() if r[3] else "General",
-                        "from_account": from_acc,
-                        "to_account": to_acc,
-                        "amount": display_amount,
-                        "currency": tx_currency,
-                        "direction": direction,
-                    })
+                    if not is_admin:
+                        # Conceal external unassigned account
+                        display_account = from_acc
+                    else:
+                        display_account = f"{from_acc} ➔ {to_acc}" if to_acc and to_acc != "-" else from_acc
+
+                desc = str(r[1]).strip() if r[1] else (str(r[3]).strip() if len(r) > 3 and r[3] else "Transaction")
+
+                matched.append({
+                    "date": date_str,
+                    "description": desc,
+                    "type": str(r[2]).strip() if r[2] else "Expense",
+                    "category": str(r[3]).strip() if r[3] else "General",
+                    "from_account": from_acc if (is_admin or is_from) else "—",
+                    "to_account": to_acc if (is_admin or is_to) else "—",
+                    "display_account": display_account,
+                    "viewer_account": viewer_account,
+                    "amount": display_amount,
+                    "currency": tx_currency,
+                    "direction": direction,
+                })
 
             # Reverse chronological order (newest first)
             matched.reverse()

@@ -168,7 +168,7 @@ def filter_and_paginate_transactions(
         acc_lower = account.strip().lower()
         filtered = [
             tx for tx in filtered
-            if tx.get("from_account", "").lower() == acc_lower or tx.get("to_account", "").lower() == acc_lower
+            if tx.get("viewer_account", "").lower() == acc_lower or acc_lower in tx.get("display_account", "").lower()
         ]
     if direction and direction.strip():
         dir_lower = direction.strip().lower()
@@ -176,7 +176,7 @@ def filter_and_paginate_transactions(
     if q and q.strip():
         search_terms = q.strip().lower().split()
         def matches(tx):
-            content = f"{tx.get('description', '')} {tx.get('category', '')} {tx.get('date', '')} {tx.get('from_account', '')} {tx.get('to_account', '')}".lower()
+            content = f"{tx.get('description', '')} {tx.get('category', '')} {tx.get('date', '')} {tx.get('display_account', '')}".lower()
             return all(term in content for term in search_terms)
         filtered = [tx for tx in filtered if matches(tx)]
 
@@ -210,7 +210,7 @@ async def dashboard_page(
     currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
 
     viewer_account_names = [a["name"] for a in accounts]
-    all_txs = excel_service.get_viewer_transactions(viewer_account_names)
+    all_txs = excel_service.get_viewer_transactions(viewer_account_names, is_admin=is_admin)
     paginated_txs, total_count, total_pages, current_page = filter_and_paginate_transactions(
         all_txs, q=q, account=account, direction=direction, page=page, per_page=25
     )
@@ -279,7 +279,7 @@ async def partial_transactions(
     accounts = excel_service.get_viewer_accounts(viewer)
     viewer_account_names = [a["name"] for a in accounts]
 
-    all_txs = excel_service.get_viewer_transactions(viewer_account_names)
+    all_txs = excel_service.get_viewer_transactions(viewer_account_names, is_admin=is_admin)
     paginated_txs, total_count, total_pages, current_page = filter_and_paginate_transactions(
         all_txs, q=q, account=account, direction=direction, page=page, per_page=25
     )

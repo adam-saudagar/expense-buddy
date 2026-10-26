@@ -28,7 +28,7 @@
                     <th scope="col" class="py-3.5 px-4 sm:px-6">Description</th>
                     <th scope="col" class="py-3.5 px-4 hidden sm:table-cell">Type</th>
                     <th scope="col" class="py-3.5 px-4">Flow</th>
-                    <th scope="col" class="py-3.5 px-4 sm:px-6">Account Route</th>
+                    <th scope="col" class="py-3.5 px-4 sm:px-6">Account</th>
                     <th scope="col" class="py-3.5 px-4 sm:px-6 text-right">Amount</th>
                 </tr>
             </thead>
@@ -84,16 +84,20 @@
                         {% endif %}
                     </td>
 
-                    <!-- Account Route -->
+                    <!-- Account -->
                     <td class="py-3.5 px-4 sm:px-6 whitespace-nowrap text-slate-300">
                         <div class="flex items-center gap-1.5 font-mono text-[11px]">
-                            <span class="{% if tx.from_account in viewer_account_names %}text-indigo-300 font-semibold{% else %}text-slate-400{% endif %}">
-                                {{ tx.from_account or "—" }}
-                            </span>
+                            {% if is_admin %}
+                            <span>{{ tx.from_account or "—" }}</span>
+                            {% if tx.to_account and tx.to_account != '-' %}
                             <span class="text-slate-500">&rarr;</span>
-                            <span class="{% if tx.to_account in viewer_account_names %}text-indigo-300 font-semibold{% else %}text-slate-400{% endif %}">
-                                {{ tx.to_account or "—" }}
+                            <span>{{ tx.to_account }}</span>
+                            {% endif %}
+                            {% else %}
+                            <span class="text-indigo-300 font-semibold">
+                                {{ tx.display_account }}
                             </span>
+                            {% endif %}
                         </div>
                     </td>
 

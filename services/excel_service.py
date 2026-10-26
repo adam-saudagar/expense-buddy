@@ -205,6 +205,113 @@ class ExcelService:
             logger.error("Failed to fetch Accounts: %s", e)
             return self._accounts_cache or []
 
+    def get_viewers(self, force_refresh: bool = False) -> List[Dict[str, str]]:
+        """
+        Fetches username and password list from the Viewers table.
+        """
+        try:
+            rows = self.get_table_rows("Viewers")
+            viewers = []
+            for row in rows:
+                if row and len(row) >= 2 and str(row[0]).strip():
+                    viewers.append({
+                        "username": str(row[0]).strip(),
+                        "password": str(row[1]).strip(),
+                    })
+            return viewers
+        except Exception as e:
+            logger.error("Failed to fetch Viewers table: %s", e)
+            return []
+
+    def authenticate_viewer(self, username: str, password: str) -> Optional[str]:
+        """
+        Authenticates a viewer against the Viewers table.
+        Returns the canonical username if credentials match, else None.
+        """
+        clean_user = username.strip().lower()
+        clean_pass = password.strip()
+        viewers = self.get_viewers(force_refresh=True)
+        for v in viewers:
+            if v["username"].lower() == clean_user and v["password"] == clean_pass:
+                return v["username"]
+        return None
+
+    def get_viewer_accounts(self, username: str) -> List[Dict[str, Any]]:
+        """
+        Returns all accounts from the Accounts table assigned to this viewer.
+        Columns: ['Account Name', 'Currency', 'Initial', 'Total In', 'Total Out', 'Current Balance', 'Description', 'Viewer']
+        """
+        clean_user = username.strip().lower()
+        try:
+            rows = self.get_table_rows("Accounts")
+            viewer_accounts = []
+            for r in rows:
+                if len(r) > 7 and str(r[7]).strip().lower() == clean_user:
+                    viewer_accounts.append({
+                        "name": str(r[0]).strip(),
+                        "currency": str(r[1]).strip() if len(r) > 1 and r[1] else "EUR",
+                        "initial": float(r[2]) if len(r) > 2 and isinstance(r[2], (int, float)) else 0.0,
+                        "total_in": float(r[3]) if len(r) > 3 and isinstance(r[3], (int, float)) else 0.0,
+                        "total_out": float(r[4]) if len(r) > 4 and isinstance(r[4], (int, float)) else 0.0,
+                        "current_balance": float(r[5]) if len(r) > 5 and isinstance(r[5], (int, float)) else 0.0,
+                        "description": str(r[6]).strip() if len(r) > 6 and r[6] else "",
+                    })
+            return viewer_accounts
+        except Exception as e:
+            logger.error("Failed to fetch viewer accounts for %s: %s", username, e)
+            return []
+
+    def get_viewer_transactions(self, account_names: List[str]) -> List[Dict[str, Any]]:
+        """
+        Returns all transactions where From Account or To Account is in account_names.
+        Returned in reverse chronological order (newest first).
+        """
+        acc_set = {a.strip().lower() for a in account_names}
+        try:
+            rows = self.get_table_rows("Transactions")
+            matched = []
+            for r in rows:
+                if len(r) < 7:
+                    continue
+                from_acc = str(r[4]).strip() if len(r) > 4 and r[4] else ""
+                to_acc = str(r[5]).strip() if len(r) > 5 and r[5] else ""
+
+                is_from = from_acc.lower() in acc_set
+                is_to = to_acc.lower() in acc_set
+
+                if is_from or is_to:
+                    # Format date
+                    s = r[0]
+                    if isinstance(s, (int, float)):
+                        date_str = (EXCEL_EPOCH + timedelta(days=s)).strftime("%Y-%m-%d")
+                    else:
+                        date_str = str(s).strip()
+
+                    amount = float(r[6]) if isinstance(r[6], (int, float)) else 0.0
+                    target_amount = float(r[7]) if len(r) > 7 and isinstance(r[7], (int, float)) else amount
+
+                    # Direction relative to the viewer's account
+                    direction = "incoming" if is_to and not is_from else "outgoing"
+
+                    matched.append({
+                        "date": date_str,
+                        "description": str(r[1]).strip() if r[1] else "",
+                        "type": str(r[2]).strip() if r[2] else "Expense",
+                        "category": str(r[3]).strip() if r[3] else "",
+                        "from_account": from_acc,
+                        "to_account": to_acc,
+                        "amount": amount,
+                        "target_amount": target_amount,
+                        "direction": direction,
+                    })
+
+            # Reverse chronological order (newest first)
+            matched.reverse()
+            return matched
+        except Exception as e:
+            logger.error("Failed to fetch viewer transactions: %s", e)
+            return []
+
     def refresh_cache(self):
         """Forces refreshing categories and accounts from the live workbook."""
         self.get_categories(force_refresh=True)

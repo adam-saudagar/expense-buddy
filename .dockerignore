@@ -8,3 +8,5 @@ __pycache__/
 .github/
 *.log
 .DS_Store
+.env
+data/

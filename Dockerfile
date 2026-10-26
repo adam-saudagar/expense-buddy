@@ -24,5 +24,4 @@ COPY . .
 # Ensure data directory exists for token cache and logs
 RUN mkdir -p /app/data
 
-# Run the bot
-CMD ["python", "bot.py"]
+

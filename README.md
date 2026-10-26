@@ -161,26 +161,58 @@ tail -f bot.log
 
 ---
 
-### 7. Run with Docker & Docker Compose
+### 7. Run with Docker & Docker Compose 🐳
 
-You can build and run Expense Buddy in a Docker container:
+Expense Buddy runs as decoupled microservices using Docker Compose:
+- **`web`**: The FastAPI & HTMX Web Portal accessible at `http://localhost:8000`.
+- **`bot`**: The Discord Bot background service.
 
 ```bash
-# Build and run in detached mode
+# Build and run both services in the background
 docker compose up --detach --build
 
 # View container logs
 docker compose logs -f
 
-# Stop the container
+# View logs for a specific service (web or bot)
+docker compose logs -f web
+docker compose logs -f bot
+
+# Run only the web portal
+docker compose up -d web
+
+# Stop services
 docker compose down
 ```
 
-The container automatically mounts a persistent Docker volume `expense_buddy_data` to `/app/data`, which stores `.msal_token_cache.bin` and `bot.log` so your authentication state persists across container rebuilds and CI/CD deployments.
+Both containers share a persistent Docker volume `expense_buddy_data` mounted to `/app/data` which preserves the Microsoft Graph OAuth token (`.msal_token_cache.bin`) and logs across container rebuilds.
+
 
 ---
 
-## 💬 Bot Usage
+## 🌐 HTMX Web Viewer Portal
+
+Expense Buddy includes a dark-mode web portal for non-admin viewers (family, friends, debtors) to securely log in and check their balances and transaction histories without exposing unassigned accounts.
+
+### Features
+1. **Secure Session-Based Login**: Viewers authenticate with credentials stored in the `Viewers` table in your Excel workbook.
+2. **Account Scoping & Privacy**: Non-admin viewers can **only see the accounts assigned to them**. All other accounts (credit cards, bank accounts, other people's IOUs) are concealed.
+3. **Perspective-Based Flow & Coloring**:
+   - **Receivable Accounts** (e.g., IOUs):
+     - Money spent on their behalf is displayed as an **Outflow** (colored **Red** - amount due).
+     - Money paid back is displayed as an **Inflow** (colored **Green** - credit / settlement).
+     - Positive balance represents amount due (colored **Red**).
+   - **Payable Accounts**: Positive balance is colored **Green** (amount to receive).
+   - **Current / Savings Accounts**: Positive balance is colored **Green** (available funds).
+   - **No Negative Signs**: Non-admin viewers are shown clean positive numbers with badges (`Amount Due`, `Credit / Overpaid`, `Available`, `To Receive`) to eliminate confusion.
+4. **Live Search & Filter**: Instant, debounced search across descriptions, categories, dates, and accounts powered by HTMX partial rendering with pagination.
+
+Access the portal locally or in production at `http://localhost:8000` (or your configured `WEB_PORT`).
+
+---
+
+## 💬 Discord Bot Usage
+
 
 ### Log an Expense
 In any Discord channel the bot has access to:

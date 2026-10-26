@@ -20,8 +20,8 @@ from services.excel_service import ExcelService
 app = FastAPI(title="Expense Buddy Viewer Portal")
 
 # Secret key for session cookie signing
-SESSION_SECRET = os.getenv("SESSION_SECRET", "expense-buddy-viewer-portal-secret-key-365")
-app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, max_age=86400 * 7)
+app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET, max_age=86400 * 7)
+
 
 # Jinja2 Templates
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -314,8 +314,9 @@ async def logout_action(request: Request):
 
 def main():
     import uvicorn
-    uvicorn.run("web.app:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("web.app:app", host=config.WEB_HOST, port=config.WEB_PORT)
 
 
 if __name__ == "__main__":
     main()
+

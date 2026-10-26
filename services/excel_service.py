@@ -255,31 +255,21 @@ class ExcelService:
         if not force_refresh and self._account_types_cache is not None:
             return self._account_types_cache
 
-        type_headers = {
-            "recievables": "recievable",
-            "receivables": "recievable",
-            "payables": "payable",
-            "current": "current",
-            "savings": "saving",
-            "saving": "saving",
+        # add Table to key to get the table name
+        columnToAccountType = {
+            "Current": "current",
+            "Recievable": "recievable",
+            "Payable": "payable",
+            "Saving": "saving",
         }
 
         account_types: Dict[str, str] = {}
         try:
-            tables = self.list_tables()
-            for t in tables:
-                name = t.get("name")
-                cols = self.get_table_columns(name)
-                if not cols:
-                    continue
-                first_col = cols[0].strip().lower()
-                if first_col in type_headers:
-                    cat = type_headers[first_col]
-                    rows = self.get_table_rows(name)
-                    for r in rows:
-                        if r and str(r[0]).strip():
-                            account_types[str(r[0]).strip().lower()] = cat
-
+            for col, t in columnToAccountType.items():
+                rows = self.get_table_rows(col+"Table")
+                for r in rows:
+                    if r and str(r[0]).strip():
+                        account_types[str(r[0]).strip().lower()] = t
             self._account_types_cache = account_types
             return account_types
         except Exception as e:

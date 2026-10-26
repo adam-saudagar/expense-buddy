@@ -42,7 +42,7 @@
         </div>
         <div class="mt-3 flex items-baseline justify-between">
             <span class="text-2xl font-bold tracking-tight {% if totals.color == 'emerald' %}text-emerald-400{% elif totals.color == 'rose' %}text-rose-400{% else %}text-slate-400{% endif %}">
-                {{ totals.viewer_net | format_currency(curr) }}
+                {{ totals.viewer_net | format_currency(curr, is_admin) }}
             </span>
             <span class="text-[10px] font-medium {% if totals.color == 'emerald' %}text-emerald-400/80{% elif totals.color == 'rose' %}text-rose-400/80{% else %}text-slate-500{% endif %}">
                 {{ totals.label }}
@@ -130,7 +130,7 @@
                     </span>
                 </div>
                 <div class="text-2xl sm:text-3xl font-extrabold tracking-tight {% if acc.color == 'emerald' %}text-emerald-400{% elif acc.color == 'rose' %}text-rose-400{% else %}text-slate-400{% endif %}">
-                    {{ acc.current_balance | format_currency(acc.currency) }}
+                    {{ acc.current_balance | format_currency(acc.currency, is_admin) }}
                 </div>
             </div>
         </div>
@@ -145,7 +145,7 @@
                 </div>
                 <div>
                     <div class="text-[10px] uppercase font-medium text-slate-500">Total In</div>
-                    <div class="font-semibold text-slate-200">{{ acc.total_in | format_currency(acc.currency) }}</div>
+                    <div class="font-semibold text-slate-200">{{ acc.total_in | format_currency(acc.currency, is_admin) }}</div>
                 </div>
             </div>
 
@@ -157,7 +157,7 @@
                 </div>
                 <div>
                     <div class="text-[10px] uppercase font-medium text-slate-500">Total Out</div>
-                    <div class="font-semibold text-slate-200">{{ acc.total_out | format_currency(acc.currency) }}</div>
+                    <div class="font-semibold text-slate-200">{{ acc.total_out | format_currency(acc.currency, is_admin) }}</div>
                 </div>
             </div>
         </div>

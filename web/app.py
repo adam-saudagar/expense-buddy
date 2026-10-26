@@ -28,7 +28,7 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
-def format_currency(val: float, currency: str = "") -> str:
+def format_currency(val: float, currency: str = "", is_admin: bool = False) -> str:
     symbols = {
         "INR": "₹",
         "EUR": "€",
@@ -38,7 +38,8 @@ def format_currency(val: float, currency: str = "") -> str:
     }
     sym = symbols.get((currency or "").upper(), (currency + " ") if currency else "")
     formatted_num = f"{abs(val):,.2f}"
-    if val < 0:
+    # Only show negative signs for admin accounts; non-admin perspective uses color and status pills
+    if val < 0 and is_admin:
         return f"-{sym}{formatted_num}"
     return f"{sym}{formatted_num}"
 
@@ -54,8 +55,10 @@ def currency_symbol(currency: str) -> str:
     return symbols.get((currency or "").upper(), currency)
 
 
-def format_number(val: float) -> str:
-    return f"{val:,.2f}"
+def format_number(val: float, is_admin: bool = False) -> str:
+    if is_admin and val < 0:
+        return f"-{abs(val):,.2f}"
+    return f"{abs(val):,.2f}"
 
 
 templates.env.filters["format_currency"] = format_currency

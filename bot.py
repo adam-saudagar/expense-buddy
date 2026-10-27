@@ -221,15 +221,17 @@ async def handle_save_income_to_excel(date: str, description: str, category: str
     logger.info("Successfully recorded income row in Excel Transactions table for %s!", date)
 
 
-def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[str], Optional[str], Optional[str]]:
+def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[float], Optional[str], Optional[str], Optional[str]]:
     """
-    Parses amount, description, and optional date from user input for transfer.
+    Parses amount, optional target_amount, description, and optional date from user input for transfer.
     Supports:
       !tr Savings 100
       !tr 100 Savings
+      !tr Transfer to India 100 9100
+      !tr Transfer 100 -> 9100
       !tr Rent 500 yesterday
       !tr 250 Loan payback 2026-10-25
-    Returns: (amount, description, date_str, error_message)
+    Returns: (amount, target_amount, description, date_str, error_message)
     """
     tokens = raw_text.strip().split()
     if not tokens:
@@ -237,7 +239,8 @@ def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[str], 
             None,
             None,
             None,
-            "Please provide a description and amount. Example: `!tr Savings 100` or `!tr Savings 100 yesterday`",
+            None,
+            "Please provide a description and amount. Example: `!tr Savings 100` or `!tr Transfer 100 9100`",
         )
 
     # Detect if any token is a recognized date
@@ -252,8 +255,35 @@ def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[str], 
 
     date_str = extracted_date or datetime.now().strftime("%Y-%m-%d")
 
-    if not remaining_tokens:
+    # Detect target amount from flags like target:XXXX or -> XXXX
+    explicit_target = None
+    cleaned_tokens = []
+    i = 0
+    while i < len(remaining_tokens):
+        t = remaining_tokens[i]
+        if t.lower().startswith("target:"):
+            val_str = t.split(":", 1)[1]
+            try:
+                explicit_target = float(re.sub(r"^[^\d.-]+", "", val_str))
+            except ValueError:
+                pass
+            i += 1
+        elif t in ("->", "=>", "to") and i + 1 < len(remaining_tokens):
+            next_t = remaining_tokens[i + 1]
+            try:
+                explicit_target = float(re.sub(r"^[^\d.-]+", "", next_t))
+                i += 2
+                continue
+            except ValueError:
+                cleaned_tokens.append(t)
+                i += 1
+        else:
+            cleaned_tokens.append(t)
+            i += 1
+
+    if not cleaned_tokens:
         return (
+            None,
             None,
             None,
             None,
@@ -268,19 +298,28 @@ def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[str], 
         except ValueError:
             return None
 
+    # Case 0: Two amounts specified at end (!tr Transfer to India 100 9100)
+    if explicit_target is None and len(cleaned_tokens) >= 3:
+        amt2 = clean_amount(cleaned_tokens[-1])
+        amt1 = clean_amount(cleaned_tokens[-2])
+        if amt1 is not None and amt2 is not None:
+            desc = " ".join(cleaned_tokens[:-2])
+            return amt1, amt2, desc, date_str, None
+
     # Case 1: Last token is the amount (!tr Savings 100)
-    last_val = clean_amount(remaining_tokens[-1])
-    if last_val is not None and len(remaining_tokens) > 1:
-        description = " ".join(remaining_tokens[:-1])
-        return last_val, description, date_str, None
+    last_val = clean_amount(cleaned_tokens[-1])
+    if last_val is not None and len(cleaned_tokens) > 1:
+        description = " ".join(cleaned_tokens[:-1])
+        return last_val, explicit_target, description, date_str, None
 
     # Case 2: First token is the amount (!tr 100 Savings)
-    first_val = clean_amount(remaining_tokens[0])
-    if first_val is not None and len(remaining_tokens) > 1:
-        description = " ".join(remaining_tokens[1:])
-        return first_val, description, date_str, None
+    first_val = clean_amount(cleaned_tokens[0])
+    if first_val is not None and len(cleaned_tokens) > 1:
+        description = " ".join(cleaned_tokens[1:])
+        return first_val, explicit_target, description, date_str, None
 
     return (
+        None,
         None,
         None,
         None,
@@ -288,7 +327,7 @@ def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[str], 
             "Could not detect a valid amount and description.\n"
             "**Usage Examples:**\n"
             f"• `{config.DISCORD_COMMAND_PREFIX}tr Savings 100`\n"
-            f"• `{config.DISCORD_COMMAND_PREFIX}tr Savings 100 2026-10-18`\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}tr Transfer to India 100 9100`\n"
             f"• `{config.DISCORD_COMMAND_PREFIX}tr yesterday Loan 250`"
         ),
     )
@@ -301,13 +340,15 @@ async def handle_save_transfer_to_excel(
     from_account: str,
     to_account: str,
     amount: float,
+    target_amount: Optional[float] = None,
 ):
     """
     Worker function executed when the user confirms a transfer.
     Calls ExcelService in a separate thread, properly inserting the row chronologically.
     """
-    logger.info("Saving transfer to Excel: Date=%s, Desc=%s, Cat=%s, From=%s, To=%s, Amount=%s",
-                date, description, category, from_account, to_account, amount)
+    effective_target = target_amount if target_amount is not None else amount
+    logger.info("Saving transfer to Excel: Date=%s, Desc=%s, Cat=%s, From=%s, To=%s, Amount=%s, TargetAmount=%s",
+                date, description, category, from_account, to_account, amount, effective_target)
 
     await asyncio.to_thread(
         excel_service.add_transfer_transaction,
@@ -317,6 +358,7 @@ async def handle_save_transfer_to_excel(
         from_account=from_account,
         to_account=to_account,
         amount=amount,
+        target_amount=effective_target,
     )
     logger.info("Successfully recorded transfer row in Excel Transactions table for %s!", date)
 
@@ -342,9 +384,10 @@ async def on_ready():
             income_categories = await asyncio.to_thread(excel_service.get_income_categories)
             transfer_categories = await asyncio.to_thread(excel_service.get_transfer_categories)
             accounts = await asyncio.to_thread(excel_service.get_accounts)
+            account_currencies = await asyncio.to_thread(excel_service.get_account_currencies)
             logger.info(
-                "Loaded from Excel: %d expense cats, %d income cats, %d transfer cats, %d accounts",
-                len(categories), len(income_categories), len(transfer_categories), len(accounts)
+                "Loaded from Excel: %d expense cats, %d income cats, %d transfer cats, %d accounts (%d with currencies)",
+                len(categories), len(income_categories), len(transfer_categories), len(accounts), len(account_currencies)
             )
         except Exception as e:
             logger.error("Failed to load Excel data on startup: %s", e)
@@ -750,7 +793,7 @@ async def transfer_command(ctx: commands.Context, *, args: str = ""):
         await ctx.reply(f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` first.")
         return
 
-    amount, description, date_str, error = parse_transfer_args(args)
+    amount, target_amount, description, date_str, error = parse_transfer_args(args)
     if error:
         embed = discord.Embed(
             title="⚠️ Invalid Command Format",
@@ -760,9 +803,10 @@ async def transfer_command(ctx: commands.Context, *, args: str = ""):
         await ctx.reply(embed=embed)
         return
 
-    # Fetch live transfer categories and accounts from Excel cache
+    # Fetch live transfer categories, accounts, and currencies from Excel cache
     categories = await asyncio.to_thread(excel_service.get_transfer_categories)
     accounts = await asyncio.to_thread(excel_service.get_accounts)
+    account_currencies = await asyncio.to_thread(excel_service.get_account_currencies)
 
     if not categories or not accounts:
         await ctx.reply(f"⚠️ Could not load categories or accounts from Excel. Try `{config.DISCORD_COMMAND_PREFIX}sync` or `{config.DISCORD_COMMAND_PREFIX}setup`.")
@@ -775,7 +819,9 @@ async def transfer_command(ctx: commands.Context, *, args: str = ""):
         amount=amount,
         categories=categories,
         accounts=accounts,
+        account_currencies=account_currencies,
         date_str=date_str,
+        target_amount=target_amount,
         on_confirm_callback=handle_save_transfer_to_excel,
     )
 
@@ -784,15 +830,22 @@ async def transfer_command(ctx: commands.Context, *, args: str = ""):
     view.message = message
 
 
-@bot.tree.command(name="tr", description="Log a transfer between accounts in Excel (supports custom date)")
+@bot.tree.command(name="tr", description="Log a transfer between accounts in Excel (supports custom date & target amount)")
 @app_commands.describe(
-    amount="Amount to transfer (e.g. 150.00)",
+    amount="Amount to transfer from source account",
     description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
     date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+    target_amount="Optional amount received in destination account if currencies differ",
 )
-async def slash_tr(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
+async def slash_tr(
+    interaction: discord.Interaction,
+    amount: float,
+    description: str,
+    date: Optional[str] = None,
+    target_amount: Optional[float] = None,
+):
     """
-    Slash command version: /tr amount:150 description:Savings date:2026-10-18
+    Slash command version: /tr amount:100 description:Savings date:2026-10-18 target_amount:9100
     """
     if not excel_service.is_authenticated():
         await interaction.response.send_message(
@@ -803,6 +856,10 @@ async def slash_tr(interaction: discord.Interaction, amount: float, description:
 
     if amount <= 0:
         await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
+        return
+
+    if target_amount is not None and target_amount <= 0:
+        await interaction.response.send_message("⚠️ Target amount must be greater than 0.", ephemeral=True)
         return
 
     date_str = None
@@ -817,6 +874,7 @@ async def slash_tr(interaction: discord.Interaction, amount: float, description:
 
     categories = await asyncio.to_thread(excel_service.get_transfer_categories)
     accounts = await asyncio.to_thread(excel_service.get_accounts)
+    account_currencies = await asyncio.to_thread(excel_service.get_account_currencies)
 
     if not categories or not accounts:
         await interaction.response.send_message(
@@ -831,7 +889,9 @@ async def slash_tr(interaction: discord.Interaction, amount: float, description:
         amount=amount,
         categories=categories,
         accounts=accounts,
+        account_currencies=account_currencies,
         date_str=date_str,
+        target_amount=target_amount,
         on_confirm_callback=handle_save_transfer_to_excel,
     )
 
@@ -839,14 +899,21 @@ async def slash_tr(interaction: discord.Interaction, amount: float, description:
     await interaction.response.send_message(embed=embed, view=view)
 
 
-@bot.tree.command(name="transfer", description="Log a transfer between accounts in Excel (supports custom date)")
+@bot.tree.command(name="transfer", description="Log a transfer between accounts in Excel (supports custom date & target amount)")
 @app_commands.describe(
-    amount="Amount to transfer (e.g. 150.00)",
+    amount="Amount to transfer from source account",
     description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
     date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+    target_amount="Optional amount received in destination account if currencies differ",
 )
-async def slash_transfer(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
-    await slash_tr(interaction, amount, description, date)
+async def slash_transfer(
+    interaction: discord.Interaction,
+    amount: float,
+    description: str,
+    date: Optional[str] = None,
+    target_amount: Optional[float] = None,
+):
+    await slash_tr(interaction, amount, description, date, target_amount)
 
 
 @bot.command(name="sync")

@@ -1,8 +1,62 @@
+import re
 from datetime import datetime
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 import discord
 
 from services.excel_service import parse_date_input
+
+
+def format_currency_amount(amount: Optional[float], currency: Optional[str] = "EUR") -> str:
+    """Helper to format amounts with appropriate currency symbol."""
+    if amount is None:
+        return "N/A"
+    curr = (currency or "EUR").upper()
+    symbols = {
+        "EUR": "€",
+        "INR": "₹",
+        "CAD": "CA$",
+        "USD": "$",
+        "GBP": "£",
+    }
+    sym = symbols.get(curr, f"{curr} ")
+    return f"{sym}{amount:,.2f}"
+
+
+class TargetAmountModal(discord.ui.Modal):
+    def __init__(
+        self,
+        to_currency: str,
+        to_account: str,
+        current_val: Optional[float],
+        on_amount_set: Callable,
+    ):
+        super().__init__(title=f"Set Target Amount ({to_currency})")
+        self.on_amount_set = on_amount_set
+
+        self.amount_input = discord.ui.TextInput(
+            label=f"Amount Received in {to_account[:30]}",
+            placeholder=f"Enter amount in {to_currency} (e.g. 9100.00)",
+            default=f"{current_val:,.2f}".replace(",", "") if current_val is not None else "",
+            required=True,
+            max_length=20,
+        )
+        self.add_item(self.amount_input)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        raw = self.amount_input.value.strip().replace(",", "")
+        cleaned = re.sub(r"^[^\d.-]+", "", raw)
+        try:
+            val = float(cleaned)
+            if val <= 0:
+                raise ValueError("Amount must be greater than 0")
+        except ValueError:
+            await interaction.response.send_message(
+                f"⚠️ Invalid target amount: `{self.amount_input.value}`. Please enter a valid positive number.",
+                ephemeral=True,
+            )
+            return
+
+        await self.on_amount_set(interaction, val)
 
 
 class TransferDateModal(discord.ui.Modal, title="Change Transfer Date"):
@@ -51,9 +105,19 @@ class TransferCategorySelect(discord.ui.Select):
 
 
 class TransferAccountSelect(discord.ui.Select):
-    def __init__(self, accounts: List[str], placeholder: str, is_from: bool = True):
+    def __init__(
+        self,
+        accounts: List[str],
+        placeholder: str,
+        account_currencies: Dict[str, str],
+        is_from: bool = True,
+    ):
         options = [
-            discord.SelectOption(label=acc, value=acc)
+            discord.SelectOption(
+                label=acc[:100],
+                value=acc,
+                description=f"Currency: {account_currencies.get(acc, 'EUR')}",
+            )
             for acc in accounts[:25]
         ]
         super().__init__(
@@ -70,6 +134,15 @@ class TransferAccountSelect(discord.ui.Select):
             view.selected_from_account = self.values[0]
         else:
             view.selected_to_account = self.values[0]
+            # Check currencies
+            from_curr = view.get_account_currency(view.selected_from_account)
+            to_curr = view.get_account_currency(view.selected_to_account)
+            if from_curr == to_curr and view.target_amount is None:
+                view.target_amount = view.amount
+            elif from_curr != to_curr and view.target_amount == view.amount:
+                # Currencies differ, so reset target_amount to require explicit input
+                view.target_amount = None
+
         view.rebuild_items()
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
@@ -82,7 +155,9 @@ class TransferView(discord.ui.View):
         amount: float,
         categories: List[str],
         accounts: List[str],
+        account_currencies: Optional[Dict[str, str]] = None,
         date_str: Optional[str] = None,
+        target_amount: Optional[float] = None,
         on_confirm_callback: Optional[Callable] = None,
         timeout: float = 300.0,
     ):
@@ -92,6 +167,8 @@ class TransferView(discord.ui.View):
         self.amount = amount
         self.categories = categories
         self.accounts = accounts
+        self.account_currencies: Dict[str, str] = account_currencies or {}
+        self.target_amount: Optional[float] = target_amount
         self.on_confirm_callback = on_confirm_callback
 
         self.selected_date: str = date_str or datetime.now().strftime("%Y-%m-%d")
@@ -110,6 +187,12 @@ class TransferView(discord.ui.View):
             disabled=True,
         )
         self.confirm_btn.callback = self._confirm_callback
+
+        self.target_amount_btn = discord.ui.Button(
+            label="💱 Set Target Amount",
+            style=discord.ButtonStyle.primary,
+        )
+        self.target_amount_btn.callback = self._open_target_amount_modal
 
         self.date_btn = discord.ui.Button(
             label=self._format_date_label(),
@@ -132,6 +215,16 @@ class TransferView(discord.ui.View):
         # Initial layout build
         self.rebuild_items()
 
+    def get_account_currency(self, account_name: Optional[str]) -> str:
+        if not account_name:
+            return "EUR"
+        return self.account_currencies.get(account_name, "EUR")
+
+    def are_currencies_different(self) -> bool:
+        if not self.selected_from_account or not self.selected_to_account:
+            return False
+        return self.get_account_currency(self.selected_from_account) != self.get_account_currency(self.selected_to_account)
+
     def _format_date_label(self) -> str:
         today_str = datetime.now().strftime("%Y-%m-%d")
         if self.selected_date == today_str:
@@ -145,11 +238,18 @@ class TransferView(discord.ui.View):
           1. Category dropdown (if not yet chosen)
           2. From Account dropdown(s) (if not yet chosen)
           3. To Account dropdown(s) (if From Account is chosen, but To Account is not yet chosen)
-          4. Action Buttons (Confirm, Date, Change Dropdowns, Cancel)
+          4. Action Buttons (Confirm, Set Target Amount [if cross-currency], Date, Change Dropdowns, Cancel)
         Guarantees total action rows never exceed Discord's 5-row limit.
         """
         self.clear_items()
         current_row = 0
+
+        # Auto-match target amount if same currency and not set yet
+        if self.selected_from_account and self.selected_to_account:
+            from_curr = self.get_account_currency(self.selected_from_account)
+            to_curr = self.get_account_currency(self.selected_to_account)
+            if from_curr == to_curr and self.target_amount is None:
+                self.target_amount = self.amount
 
         # 1. Category Select
         if not self.selected_category:
@@ -163,6 +263,7 @@ class TransferView(discord.ui.View):
                 sel = TransferAccountSelect(
                     self.accounts,
                     placeholder="Select Source Account (Transfer From)...",
+                    account_currencies=self.account_currencies,
                     is_from=True,
                 )
                 sel.row = current_row
@@ -172,24 +273,34 @@ class TransferView(discord.ui.View):
                 split_idx = (len(self.accounts) + 1) // 2
                 p1 = self.accounts[:split_idx]
                 p2 = self.accounts[split_idx:]
-                sel1 = TransferAccountSelect(p1, f"Transfer From (1 - {len(p1)})...", is_from=True)
+                sel1 = TransferAccountSelect(
+                    p1,
+                    f"Transfer From (1 - {len(p1)})...",
+                    self.account_currencies,
+                    is_from=True,
+                )
                 sel1.row = current_row
                 self.add_item(sel1)
                 current_row += 1
 
-                sel2 = TransferAccountSelect(p2, f"Transfer From ({len(p1)+1} - {len(self.accounts)})...", is_from=True)
+                sel2 = TransferAccountSelect(
+                    p2,
+                    f"Transfer From ({len(p1)+1} - {len(self.accounts)})...",
+                    self.account_currencies,
+                    is_from=True,
+                )
                 sel2.row = current_row
                 self.add_item(sel2)
                 current_row += 1
 
         # 3. To Account Select (only after From Account is chosen)
         elif not self.selected_to_account:
-            # Filter out the source account so you can't transfer to the same account
             to_candidates = [a for a in self.accounts if a != self.selected_from_account]
             if len(to_candidates) <= 25:
                 sel = TransferAccountSelect(
                     to_candidates,
                     placeholder="Select Destination Account (Transfer To)...",
+                    account_currencies=self.account_currencies,
                     is_from=False,
                 )
                 sel.row = current_row
@@ -199,21 +310,51 @@ class TransferView(discord.ui.View):
                 split_idx = (len(to_candidates) + 1) // 2
                 p1 = to_candidates[:split_idx]
                 p2 = to_candidates[split_idx:]
-                sel1 = TransferAccountSelect(p1, f"Transfer To (1 - {len(p1)})...", is_from=False)
+                sel1 = TransferAccountSelect(
+                    p1,
+                    f"Transfer To (1 - {len(p1)})...",
+                    self.account_currencies,
+                    is_from=False,
+                )
                 sel1.row = current_row
                 self.add_item(sel1)
                 current_row += 1
 
-                sel2 = TransferAccountSelect(p2, f"Transfer To ({len(p1)+1} - {len(to_candidates)})...", is_from=False)
+                sel2 = TransferAccountSelect(
+                    p2,
+                    f"Transfer To ({len(p1)+1} - {len(to_candidates)})...",
+                    self.account_currencies,
+                    is_from=False,
+                )
                 sel2.row = current_row
                 self.add_item(sel2)
                 current_row += 1
 
         # 4. Action Buttons row
-        is_ready = bool(self.selected_category and self.selected_from_account and self.selected_to_account)
+        currencies_differ = self.are_currencies_different()
+        is_target_ready = (not currencies_differ) or (self.target_amount is not None)
+        is_ready = bool(
+            self.selected_category
+            and self.selected_from_account
+            and self.selected_to_account
+            and is_target_ready
+        )
+
         self.confirm_btn.row = current_row
         self.confirm_btn.disabled = not is_ready
         self.add_item(self.confirm_btn)
+
+        # Cross-currency Target Amount Button
+        if self.selected_to_account and currencies_differ:
+            to_curr = self.get_account_currency(self.selected_to_account)
+            if self.target_amount is None:
+                self.target_amount_btn.label = f"💱 Set Target Amount ({to_curr})"
+                self.target_amount_btn.style = discord.ButtonStyle.primary
+            else:
+                self.target_amount_btn.label = f"💱 Target: {format_currency_amount(self.target_amount, to_curr)}"
+                self.target_amount_btn.style = discord.ButtonStyle.secondary
+            self.target_amount_btn.row = current_row
+            self.add_item(self.target_amount_btn)
 
         self.date_btn.row = current_row
         self.date_btn.label = self._format_date_label()
@@ -243,6 +384,10 @@ class TransferView(discord.ui.View):
             else f"**{self.selected_date}** *(Custom/Past)*"
         )
 
+        from_curr = self.get_account_currency(self.selected_from_account)
+        to_curr = self.get_account_currency(self.selected_to_account)
+        currencies_differ = self.are_currencies_different()
+
         if status == "confirmed":
             color = discord.Color.green()
             title = "✅ Transfer Logged to Excel"
@@ -265,15 +410,20 @@ class TransferView(discord.ui.View):
             timestamp=datetime.now(),
         )
 
-        embed.add_field(name="Amount", value=f"${self.amount:,.2f}", inline=True)
+        # Amount from source
+        embed.add_field(
+            name="Source Amount",
+            value=f"{format_currency_amount(self.amount, from_curr)} ({from_curr})",
+            inline=True,
+        )
         embed.add_field(name="Description", value=self.description, inline=True)
         embed.add_field(name="Type", value="Transfer", inline=True)
 
         cat_display = f"**{self.selected_category}**" if self.selected_category else "*Please select below*"
-        from_display = f"**{self.selected_from_account}**" if self.selected_from_account else "*Please select below*"
+        from_display = f"**{self.selected_from_account}** ({from_curr})" if self.selected_from_account else "*Please select below*"
 
         if self.selected_to_account:
-            to_display = f"**{self.selected_to_account}**"
+            to_display = f"**{self.selected_to_account}** ({to_curr})"
         elif self.selected_from_account:
             to_display = "*Please select below*"
         else:
@@ -282,6 +432,24 @@ class TransferView(discord.ui.View):
         embed.add_field(name="Category", value=cat_display, inline=True)
         embed.add_field(name="From Account", value=from_display, inline=True)
         embed.add_field(name="To Account", value=to_display, inline=True)
+
+        # Cross-Currency Target Amount & Rate field
+        if currencies_differ and self.selected_to_account:
+            if self.target_amount is not None:
+                rate = (self.target_amount / self.amount) if self.amount else 0
+                tgt_display = (
+                    f"**{format_currency_amount(self.target_amount, to_curr)}** ({to_curr})\n"
+                    f"*(1 {from_curr} ≈ {rate:,.4f} {to_curr})*"
+                )
+            else:
+                tgt_display = f"⚠️ **Required**: Click '**Set Target Amount ({to_curr})**' below"
+
+            embed.add_field(
+                name=f"Target Amount ({to_curr})",
+                value=tgt_display,
+                inline=True,
+            )
+
         embed.add_field(name="Date", value=date_display, inline=True)
 
         if status == "pending":
@@ -293,16 +461,36 @@ class TransferView(discord.ui.View):
                 embed.set_footer(text="Select Destination Account (Transfer To).")
             elif not self.selected_category:
                 embed.set_footer(text="Select Transfer Category.")
+            elif currencies_differ and self.target_amount is None:
+                embed.set_footer(text=f"💱 Cross-currency transfer ({from_curr} → {to_curr})! Click 'Set Target Amount ({to_curr})' to continue.")
             else:
                 embed.set_footer(text="Ready! Click 'Confirm Transfer' to insert into Excel.")
         elif status == "saving":
             embed.set_footer(text="Inserting into Excel at correct chronological position...")
         elif status == "confirmed":
-            embed.set_footer(text=f"Logged into Excel Transactions table on {self.selected_date}")
+            if currencies_differ and self.target_amount is not None:
+                embed.set_footer(text=f"Logged: {format_currency_amount(self.amount, from_curr)} → {format_currency_amount(self.target_amount, to_curr)} on {self.selected_date}")
+            else:
+                embed.set_footer(text=f"Logged into Excel Transactions table on {self.selected_date}")
         elif status == "error":
             embed.set_footer(text=self.error_message or "Failed to record transaction.")
 
         return embed
+
+    async def _open_target_amount_modal(self, interaction: discord.Interaction):
+        to_curr = self.get_account_currency(self.selected_to_account)
+        modal = TargetAmountModal(
+            to_currency=to_curr,
+            to_account=self.selected_to_account or "Destination",
+            current_val=self.target_amount,
+            on_amount_set=self._handle_target_amount_set,
+        )
+        await interaction.response.send_modal(modal)
+
+    async def _handle_target_amount_set(self, interaction: discord.Interaction, target_val: float):
+        self.target_amount = target_val
+        self.rebuild_items()
+        await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)
 
     async def _open_date_modal(self, interaction: discord.Interaction):
         modal = TransferDateModal(
@@ -320,6 +508,7 @@ class TransferView(discord.ui.View):
         self.selected_category = None
         self.selected_from_account = None
         self.selected_to_account = None
+        self.target_amount = None
         self.rebuild_items()
         await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)
 
@@ -330,6 +519,8 @@ class TransferView(discord.ui.View):
 
         await interaction.response.edit_message(embed=self.build_embed(status="saving"), view=self)
 
+        effective_target = self.target_amount if self.target_amount is not None else self.amount
+
         if self.on_confirm_callback:
             try:
                 await self.on_confirm_callback(
@@ -339,6 +530,7 @@ class TransferView(discord.ui.View):
                     from_account=self.selected_from_account,
                     to_account=self.selected_to_account,
                     amount=self.amount,
+                    target_amount=effective_target,
                 )
                 await interaction.edit_original_response(embed=self.build_embed(status="confirmed"), view=self)
             except Exception as e:

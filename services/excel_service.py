@@ -86,6 +86,7 @@ class ExcelService:
         self._income_categories_cache: Optional[List[str]] = None
         self._transfer_categories_cache: Optional[List[str]] = None
         self._accounts_cache: Optional[List[str]] = None
+        self._account_currencies_cache: Optional[Dict[str, str]] = None
         self._columns_cache: Dict[str, List[str]] = {}
         self._account_types_cache: Optional[Dict[str, str]] = None
         self._table_rows_cache: Dict[str, Tuple[float, List[List[Any]]]] = {}
@@ -291,16 +292,41 @@ class ExcelService:
         try:
             rows = self.get_table_rows("Accounts")
             accounts = []
+            currencies = {}
             for row in rows:
                 if row and str(row[0]).strip():
                     val = str(row[0]).strip()
+                    curr = str(row[1]).strip() if len(row) > 1 and row[1] else "EUR"
                     if val not in accounts:
                         accounts.append(val)
+                    currencies[val] = curr
             self._accounts_cache = accounts
+            self._account_currencies_cache = currencies
             return accounts
         except Exception as e:
             logger.error("Failed to fetch Accounts: %s", e)
             return self._accounts_cache or []
+
+    def get_account_currencies(self, force_refresh: bool = False) -> Dict[str, str]:
+        """
+        Returns a dictionary mapping account names to their currency (e.g. {'Revolut': 'EUR', 'SBI Bank Acount': 'INR'}).
+        """
+        if not force_refresh and self._account_currencies_cache is not None:
+            return self._account_currencies_cache
+
+        try:
+            rows = self.get_table_rows("Accounts", force_refresh=force_refresh)
+            currencies = {}
+            for row in rows:
+                if row and str(row[0]).strip():
+                    val = str(row[0]).strip()
+                    curr = str(row[1]).strip() if len(row) > 1 and row[1] else "EUR"
+                    currencies[val] = curr
+            self._account_currencies_cache = currencies
+            return currencies
+        except Exception as e:
+            logger.error("Failed to fetch account currencies: %s", e)
+            return self._account_currencies_cache or {}
 
     def get_viewers(self, force_refresh: bool = False) -> List[Dict[str, str]]:
         """
@@ -589,6 +615,7 @@ class ExcelService:
         self.get_income_categories(force_refresh=True)
         self.get_transfer_categories(force_refresh=True)
         self.get_accounts(force_refresh=True)
+        self.get_account_currencies(force_refresh=True)
 
     def _parse_serial_date(self, date_str: str) -> Tuple[int, datetime]:
         """Parses a date string into an Excel serial integer and a datetime object."""

@@ -11,6 +11,7 @@ from discord.ext import commands
 import config
 from services.excel_service import ExcelService, parse_date_input
 from ui.expense_view import ExpenseView
+from ui.income_view import IncomeView
 
 # Configure logging
 LOG_FILE = config.DATA_DIR / "bot.log"
@@ -127,6 +128,98 @@ async def handle_save_to_excel(date: str, description: str, category: str, accou
     logger.info("Successfully recorded expense row in Excel Transactions table for %s!", date)
 
 
+def parse_income_args(raw_text: str) -> Tuple[Optional[float], Optional[str], Optional[str], Optional[str]]:
+    """
+    Parses amount, description, and optional date from user input for income.
+    Supports:
+      !inc Salary 3500
+      !inc 3500 Salary
+      !inc Freelance 500 2026-10-18
+      !inc yesterday Cashback 15.00
+    Returns: (amount, description, date_str, error_message)
+    """
+    tokens = raw_text.strip().split()
+    if not tokens:
+        return (
+            None,
+            None,
+            None,
+            "Please provide a description and amount. Example: `!inc Salary 3500` or `!inc Salary 3500 yesterday`",
+        )
+
+    # Detect if any token is a recognized date
+    extracted_date = None
+    remaining_tokens = []
+    for t in tokens:
+        d = parse_date_input(t)
+        if d and not extracted_date:
+            extracted_date = d
+        else:
+            remaining_tokens.append(t)
+
+    date_str = extracted_date or datetime.now().strftime("%Y-%m-%d")
+
+    if not remaining_tokens:
+        return (
+            None,
+            None,
+            None,
+            "Please provide both a description and an amount. Example: `!inc Salary 3500`",
+        )
+
+    def clean_amount(val_str: str) -> Optional[float]:
+        cleaned = re.sub(r"^[^\d.-]+", "", val_str)
+        try:
+            val = float(cleaned)
+            return val if val > 0 else None
+        except ValueError:
+            return None
+
+    # Case 1: Last token is the amount (!inc Salary 3500)
+    last_val = clean_amount(remaining_tokens[-1])
+    if last_val is not None and len(remaining_tokens) > 1:
+        description = " ".join(remaining_tokens[:-1])
+        return last_val, description, date_str, None
+
+    # Case 2: First token is the amount (!inc 3500 Salary)
+    first_val = clean_amount(remaining_tokens[0])
+    if first_val is not None and len(remaining_tokens) > 1:
+        description = " ".join(remaining_tokens[1:])
+        return first_val, description, date_str, None
+
+    return (
+        None,
+        None,
+        None,
+        (
+            "Could not detect a valid amount and description.\n"
+            "**Usage Examples:**\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}inc Salary 3500`\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}inc Salary 3500 2026-10-18`\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}inc yesterday Freelance 500`"
+        ),
+    )
+
+
+async def handle_save_income_to_excel(date: str, description: str, category: str, account: str, amount: float):
+    """
+    Worker function executed when the user confirms an income.
+    Calls ExcelService in a separate thread, properly inserting the row chronologically.
+    """
+    logger.info("Saving income to Excel: Date=%s, Desc=%s, Cat=%s, Acc=%s, Amount=%s",
+                date, description, category, account, amount)
+
+    await asyncio.to_thread(
+        excel_service.add_income_transaction,
+        date_str=date,
+        description=description,
+        category=category,
+        to_account=account,
+        amount=amount,
+    )
+    logger.info("Successfully recorded income row in Excel Transactions table for %s!", date)
+
+
 @bot.event
 async def on_ready():
     logger.info("=" * 55)
@@ -145,8 +238,13 @@ async def on_ready():
     if excel_service.is_authenticated():
         try:
             categories = await asyncio.to_thread(excel_service.get_categories)
+            income_categories = await asyncio.to_thread(excel_service.get_income_categories)
+            transfer_categories = await asyncio.to_thread(excel_service.get_transfer_categories)
             accounts = await asyncio.to_thread(excel_service.get_accounts)
-            logger.info("Loaded from Excel: %d categories, %d accounts", len(categories), len(accounts))
+            logger.info(
+                "Loaded from Excel: %d expense cats, %d income cats, %d transfer cats, %d accounts",
+                len(categories), len(income_categories), len(transfer_categories), len(accounts)
+            )
         except Exception as e:
             logger.error("Failed to load Excel data on startup: %s", e)
     else:
@@ -424,6 +522,119 @@ async def slash_exp(interaction: discord.Interaction, amount: float, description
     await interaction.response.send_message(embed=embed, view=view)
 
 
+@bot.command(name="inc", aliases=["income"])
+async def income_command(ctx: commands.Context, *, args: str = ""):
+    """
+    Log an income:
+      !inc <description> <amount> [optional date]
+      Examples:
+        !inc Salary 3500
+        !inc Freelance 500 2026-10-18
+        !inc yesterday Cashback 15.00
+    """
+    if not excel_service.is_authenticated():
+        await ctx.reply(f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` first.")
+        return
+
+    amount, description, date_str, error = parse_income_args(args)
+    if error:
+        embed = discord.Embed(
+            title="⚠️ Invalid Command Format",
+            description=error,
+            color=discord.Color.gold(),
+        )
+        await ctx.reply(embed=embed)
+        return
+
+    # Fetch live income categories and accounts from Excel cache
+    categories = await asyncio.to_thread(excel_service.get_income_categories)
+    accounts = await asyncio.to_thread(excel_service.get_accounts)
+
+    if not categories or not accounts:
+        await ctx.reply(f"⚠️ Could not load categories or accounts from Excel. Try `{config.DISCORD_COMMAND_PREFIX}sync` or `{config.DISCORD_COMMAND_PREFIX}setup`.")
+        return
+
+    # Create the interactive view
+    view = IncomeView(
+        author=ctx.author,
+        description=description,
+        amount=amount,
+        categories=categories,
+        accounts=accounts,
+        date_str=date_str,
+        on_confirm_callback=handle_save_income_to_excel,
+    )
+
+    embed = view.build_embed(status="pending")
+    message = await ctx.reply(embed=embed, view=view)
+    view.message = message
+
+
+@bot.tree.command(name="inc", description="Log an income into Excel (supports custom date)")
+@app_commands.describe(
+    amount="Amount earned/received (e.g. 3500.00)",
+    description="What was the income from? (e.g. Salary, Freelance)",
+    date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+)
+async def slash_inc(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
+    """
+    Slash command version: /inc amount:3500 description:Salary date:2026-10-18
+    """
+    if not excel_service.is_authenticated():
+        await interaction.response.send_message(
+            f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` or `/setup` first.",
+            ephemeral=True,
+        )
+        return
+
+    if amount <= 0:
+        await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
+        return
+
+    date_str = None
+    if date:
+        date_str = parse_date_input(date)
+        if not date_str:
+            await interaction.response.send_message(
+                f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                ephemeral=True,
+            )
+            return
+
+    categories = await asyncio.to_thread(excel_service.get_income_categories)
+    accounts = await asyncio.to_thread(excel_service.get_accounts)
+
+    if not categories or not accounts:
+        await interaction.response.send_message(
+            "⚠️ Could not load categories or accounts from Excel. Please check bot logs.",
+            ephemeral=True,
+        )
+        return
+
+    view = IncomeView(
+        author=interaction.user,
+        description=description,
+        amount=amount,
+        categories=categories,
+        accounts=accounts,
+        date_str=date_str,
+        on_confirm_callback=handle_save_income_to_excel,
+    )
+
+    embed = view.build_embed(status="pending")
+    await interaction.response.send_message(embed=embed, view=view)
+
+
+@bot.tree.command(name="income", description="Log an income into Excel (supports custom date)")
+@app_commands.describe(
+    amount="Amount earned/received (e.g. 3500.00)",
+    description="What was the income from? (e.g. Salary, Freelance)",
+    date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+)
+async def slash_income(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
+    await slash_inc(interaction, amount, description, date)
+
+
 @bot.command(name="sync")
 async def sync_command(ctx: commands.Context):
     """
@@ -437,9 +648,14 @@ async def sync_command(ctx: commands.Context):
     try:
         await asyncio.to_thread(excel_service.refresh_cache)
         cats = excel_service.get_categories()
+        inc_cats = excel_service.get_income_categories()
+        tr_cats = excel_service.get_transfer_categories()
         accs = excel_service.get_accounts()
         await msg.edit(
-            content=f"✅ Sync complete! Loaded **{len(cats)}** categories and **{len(accs)}** accounts from `{config.EXCEL_FILE_PATH}`."
+            content=(
+                f"✅ Sync complete! Loaded **{len(cats)}** expense categories, **{len(inc_cats)}** income categories, "
+                f"**{len(tr_cats)}** transfer categories, and **{len(accs)}** accounts from `{config.EXCEL_FILE_PATH}`."
+            )
         )
     except Exception as e:
         logger.error("Sync failed: %s", e)

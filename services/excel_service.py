@@ -83,10 +83,13 @@ class ExcelService:
 
         # In-memory caches for fast Discord UI response
         self._categories_cache: Optional[List[str]] = None
+        self._income_categories_cache: Optional[List[str]] = None
+        self._transfer_categories_cache: Optional[List[str]] = None
         self._accounts_cache: Optional[List[str]] = None
         self._columns_cache: Dict[str, List[str]] = {}
         self._account_types_cache: Optional[Dict[str, str]] = None
         self._table_rows_cache: Dict[str, Tuple[float, List[List[Any]]]] = {}
+
 
     def _load_cache(self):
         # Fallback migration if cache exists in BASE_DIR but not DATA_DIR
@@ -241,6 +244,45 @@ class ExcelService:
         except Exception as e:
             logger.error("Failed to fetch ExpenseCategory: %s", e)
             return self._categories_cache or []
+
+    def get_income_categories(self, force_refresh: bool = False) -> List[str]:
+        """Fetches distinct categories from the IncomeCategory table."""
+        if not force_refresh and self._income_categories_cache:
+            return self._income_categories_cache
+
+        try:
+            rows = self.get_table_rows("IncomeCategory")
+            categories = []
+            for row in rows:
+                if row and str(row[0]).strip():
+                    val = str(row[0]).strip()
+                    if val not in categories:
+                        categories.append(val)
+            self._income_categories_cache = categories
+            return categories
+        except Exception as e:
+            logger.error("Failed to fetch IncomeCategory: %s", e)
+            return self._income_categories_cache or []
+
+    def get_transfer_categories(self, force_refresh: bool = False) -> List[str]:
+        """Fetches distinct categories from the TransferCategory table."""
+        if not force_refresh and self._transfer_categories_cache:
+            return self._transfer_categories_cache
+
+        try:
+            rows = self.get_table_rows("TransferCategory")
+            categories = []
+            for row in rows:
+                if row and str(row[0]).strip():
+                    val = str(row[0]).strip()
+                    if val not in categories:
+                        categories.append(val)
+            self._transfer_categories_cache = categories
+            return categories
+        except Exception as e:
+            logger.error("Failed to fetch TransferCategory: %s", e)
+            return self._transfer_categories_cache or []
+
 
     def get_accounts(self, force_refresh: bool = False) -> List[str]:
         if not force_refresh and self._accounts_cache:
@@ -542,31 +584,14 @@ class ExcelService:
             return []
 
     def refresh_cache(self):
-        """Forces refreshing categories and accounts from the live workbook."""
+        """Forces refreshing all category and account caches from the live workbook."""
         self.get_categories(force_refresh=True)
+        self.get_income_categories(force_refresh=True)
+        self.get_transfer_categories(force_refresh=True)
         self.get_accounts(force_refresh=True)
 
-    def add_expense_transaction(
-        self,
-        date_str: str,
-        description: str,
-        category: str,
-        account: str,
-        amount: float,
-    ) -> Dict[str, Any]:
-        """
-        Appends or inserts an Expense row into the Transactions table at the correct chronological index.
-        Columns:
-          0: Date (serial integer)
-          1: Description
-          2: Type ("Expense")
-          3: Category
-          4: From Account
-          5: To Account ("-")
-          6: Amount
-          7: Target Amount
-          8+: None (calculated columns, auto-populated by Excel)
-        """
+    def _parse_serial_date(self, date_str: str) -> Tuple[int, datetime]:
+        """Parses a date string into an Excel serial integer and a datetime object."""
         parsed = parse_date_input(date_str)
         if parsed:
             dt = datetime.strptime(parsed, "%Y-%m-%d")
@@ -575,21 +600,19 @@ class ExcelService:
                 dt = datetime.strptime(date_str, "%Y-%m-%d")
             except ValueError:
                 dt = datetime.now()
-
         serial_date = (dt - EXCEL_EPOCH).days
+        return serial_date, dt
 
-        # Base input values matching existing sheet structure
-        row_values: List[Any] = [
-            serial_date,
-            description,
-            "Expense",
-            category,
-            account,
-            "-",
-            amount,
-            amount,
-        ]
-
+    def _insert_transaction_row(
+        self,
+        row_values: List[Any],
+        serial_date: int,
+        dt: datetime,
+        log_type: str = "transaction",
+    ) -> Dict[str, Any]:
+        """
+        Pads row_values and inserts into Transactions table at the correct chronological index.
+        """
         # Pad with None for calculated columns up to total columns count
         try:
             columns = self.get_table_columns("Transactions")
@@ -601,8 +624,6 @@ class ExcelService:
             row_values.extend([None] * (total_cols - len(row_values)))
 
         # Find the correct insertion index to preserve chronological ordering
-        # We scan backwards from the newest row to find the last row <= serial_date.
-        # This is immune to any future date typos (e.g. year 7026) in the sheet.
         rows = self.get_table_rows("Transactions")
         insert_index: Optional[int] = None
         for i in range(len(rows) - 1, -1, -1):
@@ -616,21 +637,102 @@ class ExcelService:
         url = f"{self._get_item_url_prefix()}/tables/Transactions/rows/add"
         payload: Dict[str, Any] = {"values": [row_values]}
 
-        # If insert_index is within existing rows, insert at that position;
-        # if it equals len(rows) or is None, append at the end.
+        date_human = dt.strftime("%Y-%m-%d")
         if insert_index is not None and insert_index < len(rows):
             payload["index"] = insert_index
             logger.info(
-                "Inserting expense row for %s (serial %d) at chronological table index %d",
-                dt.strftime("%Y-%m-%d"), serial_date, insert_index
+                "Inserting %s row for %s (serial %d) at chronological table index %d",
+                log_type, date_human, serial_date, insert_index
             )
         else:
             logger.info(
-                "Appending expense row for %s (serial %d) at end of Transactions table",
-                dt.strftime("%Y-%m-%d"), serial_date
+                "Appending %s row for %s (serial %d) at end of Transactions table",
+                log_type, date_human, serial_date
             )
 
         res = requests.post(url, headers=self._headers(), json=payload, timeout=25)
         res.raise_for_status()
         self._table_rows_cache.pop("Transactions", None)
         return res.json()
+
+    def add_expense_transaction(
+        self,
+        date_str: str,
+        description: str,
+        category: str,
+        account: str,
+        amount: float,
+    ) -> Dict[str, Any]:
+        """
+        Inserts an Expense row into Transactions:
+        [Date, Description, "Expense", Category, From Account, "-", Amount, Target Amount]
+        """
+        serial_date, dt = self._parse_serial_date(date_str)
+        row_values: List[Any] = [
+            serial_date,
+            description,
+            "Expense",
+            category,
+            account,
+            "-",
+            amount,
+            amount,
+        ]
+        return self._insert_transaction_row(row_values, serial_date, dt, log_type="expense")
+
+    def add_income_transaction(
+        self,
+        date_str: str,
+        description: str,
+        category: str,
+        to_account: str,
+        amount: float,
+        from_source: str = "-",
+        target_amount: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Inserts an Income row into Transactions:
+        [Date, Description, "Income", Category, From Source, To Account, Amount, Target Amount]
+        """
+        serial_date, dt = self._parse_serial_date(date_str)
+        tgt_amt = target_amount if target_amount is not None else amount
+        row_values: List[Any] = [
+            serial_date,
+            description,
+            "Income",
+            category,
+            from_source,
+            to_account,
+            amount,
+            tgt_amt,
+        ]
+        return self._insert_transaction_row(row_values, serial_date, dt, log_type="income")
+
+    def add_transfer_transaction(
+        self,
+        date_str: str,
+        description: str,
+        category: str,
+        from_account: str,
+        to_account: str,
+        amount: float,
+        target_amount: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Inserts a Transfer row into Transactions:
+        [Date, Description, "Transfer", Category, From Account, To Account, Amount, Target Amount]
+        """
+        serial_date, dt = self._parse_serial_date(date_str)
+        tgt_amt = target_amount if target_amount is not None else amount
+        row_values: List[Any] = [
+            serial_date,
+            description,
+            "Transfer",
+            category,
+            from_account,
+            to_account,
+            amount,
+            tgt_amt,
+        ]
+        return self._insert_transaction_row(row_values, serial_date, dt, log_type="transfer")
+

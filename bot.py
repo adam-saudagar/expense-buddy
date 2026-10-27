@@ -12,6 +12,7 @@ import config
 from services.excel_service import ExcelService, parse_date_input
 from ui.expense_view import ExpenseView
 from ui.income_view import IncomeView
+from ui.transfer_view import TransferView
 
 # Configure logging
 LOG_FILE = config.DATA_DIR / "bot.log"
@@ -218,6 +219,106 @@ async def handle_save_income_to_excel(date: str, description: str, category: str
         amount=amount,
     )
     logger.info("Successfully recorded income row in Excel Transactions table for %s!", date)
+
+
+def parse_transfer_args(raw_text: str) -> Tuple[Optional[float], Optional[str], Optional[str], Optional[str]]:
+    """
+    Parses amount, description, and optional date from user input for transfer.
+    Supports:
+      !tr Savings 100
+      !tr 100 Savings
+      !tr Rent 500 yesterday
+      !tr 250 Loan payback 2026-10-25
+    Returns: (amount, description, date_str, error_message)
+    """
+    tokens = raw_text.strip().split()
+    if not tokens:
+        return (
+            None,
+            None,
+            None,
+            "Please provide a description and amount. Example: `!tr Savings 100` or `!tr Savings 100 yesterday`",
+        )
+
+    # Detect if any token is a recognized date
+    extracted_date = None
+    remaining_tokens = []
+    for t in tokens:
+        d = parse_date_input(t)
+        if d and not extracted_date:
+            extracted_date = d
+        else:
+            remaining_tokens.append(t)
+
+    date_str = extracted_date or datetime.now().strftime("%Y-%m-%d")
+
+    if not remaining_tokens:
+        return (
+            None,
+            None,
+            None,
+            "Please provide both a description and an amount. Example: `!tr Savings 100`",
+        )
+
+    def clean_amount(val_str: str) -> Optional[float]:
+        cleaned = re.sub(r"^[^\d.-]+", "", val_str)
+        try:
+            val = float(cleaned)
+            return val if val > 0 else None
+        except ValueError:
+            return None
+
+    # Case 1: Last token is the amount (!tr Savings 100)
+    last_val = clean_amount(remaining_tokens[-1])
+    if last_val is not None and len(remaining_tokens) > 1:
+        description = " ".join(remaining_tokens[:-1])
+        return last_val, description, date_str, None
+
+    # Case 2: First token is the amount (!tr 100 Savings)
+    first_val = clean_amount(remaining_tokens[0])
+    if first_val is not None and len(remaining_tokens) > 1:
+        description = " ".join(remaining_tokens[1:])
+        return first_val, description, date_str, None
+
+    return (
+        None,
+        None,
+        None,
+        (
+            "Could not detect a valid amount and description.\n"
+            "**Usage Examples:**\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}tr Savings 100`\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}tr Savings 100 2026-10-18`\n"
+            f"• `{config.DISCORD_COMMAND_PREFIX}tr yesterday Loan 250`"
+        ),
+    )
+
+
+async def handle_save_transfer_to_excel(
+    date: str,
+    description: str,
+    category: str,
+    from_account: str,
+    to_account: str,
+    amount: float,
+):
+    """
+    Worker function executed when the user confirms a transfer.
+    Calls ExcelService in a separate thread, properly inserting the row chronologically.
+    """
+    logger.info("Saving transfer to Excel: Date=%s, Desc=%s, Cat=%s, From=%s, To=%s, Amount=%s",
+                date, description, category, from_account, to_account, amount)
+
+    await asyncio.to_thread(
+        excel_service.add_transfer_transaction,
+        date_str=date,
+        description=description,
+        category=category,
+        from_account=from_account,
+        to_account=to_account,
+        amount=amount,
+    )
+    logger.info("Successfully recorded transfer row in Excel Transactions table for %s!", date)
 
 
 @bot.event
@@ -633,6 +734,119 @@ async def slash_inc(interaction: discord.Interaction, amount: float, description
 )
 async def slash_income(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
     await slash_inc(interaction, amount, description, date)
+
+
+@bot.command(name="tr", aliases=["transfer"])
+async def transfer_command(ctx: commands.Context, *, args: str = ""):
+    """
+    Log a transfer between accounts:
+      !tr <description> <amount> [optional date]
+      Examples:
+        !tr Savings 100
+        !tr Loan payback 250 2026-10-18
+        !tr yesterday Rent 500
+    """
+    if not excel_service.is_authenticated():
+        await ctx.reply(f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` first.")
+        return
+
+    amount, description, date_str, error = parse_transfer_args(args)
+    if error:
+        embed = discord.Embed(
+            title="⚠️ Invalid Command Format",
+            description=error,
+            color=discord.Color.gold(),
+        )
+        await ctx.reply(embed=embed)
+        return
+
+    # Fetch live transfer categories and accounts from Excel cache
+    categories = await asyncio.to_thread(excel_service.get_transfer_categories)
+    accounts = await asyncio.to_thread(excel_service.get_accounts)
+
+    if not categories or not accounts:
+        await ctx.reply(f"⚠️ Could not load categories or accounts from Excel. Try `{config.DISCORD_COMMAND_PREFIX}sync` or `{config.DISCORD_COMMAND_PREFIX}setup`.")
+        return
+
+    # Create the interactive view
+    view = TransferView(
+        author=ctx.author,
+        description=description,
+        amount=amount,
+        categories=categories,
+        accounts=accounts,
+        date_str=date_str,
+        on_confirm_callback=handle_save_transfer_to_excel,
+    )
+
+    embed = view.build_embed(status="pending")
+    message = await ctx.reply(embed=embed, view=view)
+    view.message = message
+
+
+@bot.tree.command(name="tr", description="Log a transfer between accounts in Excel (supports custom date)")
+@app_commands.describe(
+    amount="Amount to transfer (e.g. 150.00)",
+    description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
+    date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+)
+async def slash_tr(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
+    """
+    Slash command version: /tr amount:150 description:Savings date:2026-10-18
+    """
+    if not excel_service.is_authenticated():
+        await interaction.response.send_message(
+            f"⚠️ Microsoft 365 is not connected yet! Please run `{config.DISCORD_COMMAND_PREFIX}setup` or `/setup` first.",
+            ephemeral=True,
+        )
+        return
+
+    if amount <= 0:
+        await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
+        return
+
+    date_str = None
+    if date:
+        date_str = parse_date_input(date)
+        if not date_str:
+            await interaction.response.send_message(
+                f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                ephemeral=True,
+            )
+            return
+
+    categories = await asyncio.to_thread(excel_service.get_transfer_categories)
+    accounts = await asyncio.to_thread(excel_service.get_accounts)
+
+    if not categories or not accounts:
+        await interaction.response.send_message(
+            "⚠️ Could not load categories or accounts from Excel. Please check bot logs.",
+            ephemeral=True,
+        )
+        return
+
+    view = TransferView(
+        author=interaction.user,
+        description=description,
+        amount=amount,
+        categories=categories,
+        accounts=accounts,
+        date_str=date_str,
+        on_confirm_callback=handle_save_transfer_to_excel,
+    )
+
+    embed = view.build_embed(status="pending")
+    await interaction.response.send_message(embed=embed, view=view)
+
+
+@bot.tree.command(name="transfer", description="Log a transfer between accounts in Excel (supports custom date)")
+@app_commands.describe(
+    amount="Amount to transfer (e.g. 150.00)",
+    description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
+    date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+)
+async def slash_transfer(interaction: discord.Interaction, amount: float, description: str, date: Optional[str] = None):
+    await slash_tr(interaction, amount, description, date)
 
 
 @bot.command(name="sync")

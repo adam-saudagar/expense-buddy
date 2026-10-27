@@ -6,15 +6,17 @@ An interactive Discord bot built with Python that logs personal expenses directl
 
 ## ✨ Features
 
-- **Intuitive Expense Command**: Supports both `!exp <description> <amount>` and `!exp <amount> <description>` (e.g. `!exp Coffee 3.50` or `!exp 15.00 Lunch`).
-- **Custom / Past Date Support**: Log expenses from previous dates with `!exp Coffee 4.50 2026-10-18` or `!exp yesterday Lunch 12.00`, or click the interactive **📅 Date** button in Discord to open a date picker modal.
+- **Comprehensive Transaction Logging**:
+  - **Expense**: `!exp <description> <amount>` or `!exp <amount> <description>` (or `/exp`).
+  - **Income**: `!inc <description> <amount>` or `!inc <amount> <description>` (or `/inc` / `/income`).
+  - **Transfer**: `!tr <description> <amount>` or `!tr <amount> <description>` (or `/tr` / `/transfer`).
+- **Custom / Past Date Support**: Log transactions from previous dates with `!exp Coffee 4.50 2026-10-18`, `!inc Freelance 500 yesterday`, `!tr Savings 100 2d`, or click the interactive **📅 Date** button in Discord to open a date picker modal.
 - **Chronological Table Placement**: When logging an older date, the bot finds the exact chronological index and inserts the row in place, keeping Excel's relative row formulas (`Daily Expense`, `Monthly Expense`, `Budget Left`) perfectly accurate.
-- **Slash Command Support**: Fully synced Discord slash command `/exp amount:3.50 description:Coffee date:2026-10-18`.
-- **Interactive UI**: Rich Discord embeds with interactive dropdown menus (`discord.ui.Select`) to pick an **Expense Category** and an **Account**.
-- **Handles >25 Dropdown Items**: Automatically splits accounts into cleanly grouped dropdowns to comply with Discord's 25-option limit without omitting accounts.
-- **Dynamic Excel Sync**: Dynamically queries the `ExpenseCategory` and `Accounts` tables from your Excel sheet on Office 365.
+- **Interactive UI**: Rich Discord embeds with interactive dropdown menus (`discord.ui.Select`) to pick categories and source/destination accounts.
+- **Smart Row & Discord Limit Management**: Dynamically splits dropdowns when accounts exceed 25 items and sequences selection steps so component rows never exceed Discord's 5-row maximum limit.
+- **Dynamic Excel Sync**: Queries `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` tables dynamically from Office 365.
 - **Excel Formula Compatibility**: Automatically inserts rows into the `Transactions` table and ensures Excel's calculated/formula columns auto-propagate.
-- **On-Demand Cache Refresh**: Run `!sync` in Discord to instantly refresh categories and accounts whenever you make changes to your Excel sheet.
+- **On-Demand Cache Refresh**: Run `!sync` in Discord to instantly refresh all categories and accounts whenever you make changes to your Excel sheet.
 - **Persistent Microsoft Authentication**: Uses MSAL (Microsoft Authentication Library) with Device Code Flow and local token caching—log in once, and it stays authenticated.
 
 ---
@@ -31,9 +33,12 @@ expense-buddy/
 ├── test_excel.py             # CLI utility to verify Excel connection & table discovery
 ├── bot.log                   # Application runtime log file
 ├── ui/
-│   └── expense_view.py       # Interactive Discord View (selects & buttons)
-└── services/
-    └── excel_service.py      # Microsoft Graph API integration & Excel client
+│   ├── expense_view.py       # Interactive Expense View (category & account selects)
+│   ├── income_view.py        # Interactive Income View (category & destination selects)
+│   └── transfer_view.py      # Interactive Transfer View (category, from & to selects)
+├── services/
+│   └── excel_service.py      # Microsoft Graph API integration & Excel client
+└── web/                      # FastAPI & HTMX Web Viewer Portal
 ```
 
 ---
@@ -45,8 +50,10 @@ The bot is designed to work with an Excel workbook (`.xlsx`) on OneDrive contain
 | Table Name | Description |
 |---|---|
 | `ExpenseCategory` | List of expense categories (e.g. *Food, Transport, Utilities, etc.*) |
+| `IncomeCategory` | List of income categories (e.g. *Salary, Return, Cashback, etc.*) |
+| `TransferCategory` | List of transfer categories (e.g. *Self Transfer, Bill paid, Loan, etc.*) |
 | `Accounts` | List of accounts/payment methods (e.g. *Checking, Credit Card, Cash, etc.*) |
-| `Transactions` | Table where expenses are appended with columns: <br>`[Date, Description, Type, Category, From Account, To Account, Amount, Target Amount, ...]` |
+| `Transactions` | Table where all transactions are recorded: <br>`[Date, Description, Type, Category, From Account, To Account, Amount, Target Amount, ...]` |
 
 *(Calculated columns from column 9 onwards are automatically calculated by Excel).*
 
@@ -228,36 +235,73 @@ When deploying to a new server or Docker container, connect your Microsoft 365 a
 
 ---
 
-### Log an Expense
+### 1. Log an Expense (`!exp` / `/exp`)
 In any Discord channel the bot has access to:
-
 
 ```text
 !exp Coffee 4.50
-```
-or log with a specific past date directly:
-```text
+!exp 15.00 Lunch
 !exp Coffee 4.50 2026-10-18
 !exp yesterday Lunch at Chipotle 12.50
 !exp 15.00 Team dinner 2d
 ```
-or use the slash command:
+Or use the slash command:
 ```text
 /exp amount:25.00 description:Groceries date:2026-10-18
 ```
 
-1. The bot displays an interactive embed with dropdowns.
-2. If you want to change the date, click the **📅 Date** button to type any date in a modal popup.
-3. Select your **Expense Category** and **Account** (dropdowns disappear once chosen).
-4. Click **Confirm Expense**.
-5. The transaction is inserted into Excel at its exact chronological place!
+1. Select **Expense Category** and **Account (Paid From)**.
+2. Optionally click **📅 Date** to change the date.
+3. Click **Confirm Expense** to insert into Excel.
+
+---
+
+### 2. Log an Income (`!inc` / `/inc`)
+```text
+!inc Salary 3500
+!inc 3500 Salary
+!inc Freelance 500 2026-10-25
+!inc yesterday Cashback 15.00
+```
+Or use the slash command:
+```text
+/inc amount:3500.00 description:Salary date:2026-10-25
+/income amount:50.00 description:Cashback
+```
+
+1. Select **Income Category** (from `IncomeCategory` table).
+2. Select **Deposit To (Account)**.
+3. Click **Confirm Income** to insert into Excel.
+
+---
+
+### 3. Log a Transfer Between Accounts (`!tr` / `/tr`)
+```text
+!tr Savings 200
+!tr 200 Savings
+!tr Loan payback 250 2026-10-25
+!tr yesterday Rent 500
+```
+Or use the slash command:
+```text
+/tr amount:200.00 description:Savings
+/transfer amount:500.00 description:Rent date:2026-10-25
+```
+
+1. Select **Transfer Category** (from `TransferCategory` table).
+2. Select **Source Account (Transfer From)**.
+3. Select **Destination Account (Transfer To)** — the source account is automatically excluded to avoid self-transfers.
+4. Click **Confirm Transfer** to insert into Excel.
+
+---
 
 ### Refresh Categories & Accounts
-If you add or rename categories/accounts in Excel:
+If you add or rename categories or accounts in your Excel workbook:
 
 ```text
 !sync
 ```
+Reloads `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` instantly without restarting the bot.
 
 ---
 

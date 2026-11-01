@@ -7,16 +7,16 @@ An interactive Discord bot built with Python that logs personal expenses directl
 ## ✨ Features
 
 - **Comprehensive Transaction Logging**:
-  - **Expense**: `!exp <description> <amount>` or `!exp <amount> <description>` (or `/exp`).
-  - **Income**: `!inc <description> <amount>` or `!inc <amount> <description>` (or `/inc` / `/income`).
-  - **Transfer**: `!tr <description> <amount>` or `!tr <amount> <description>` (or `/tr` / `/transfer`).
-- **Custom / Past Date Support**: Log transactions from previous dates with `!exp Coffee 4.50 2026-10-18`, `!inc Freelance 500 yesterday`, `!tr Savings 100 2d`, or click the interactive **📅 Date** button in Discord to open a date picker modal.
+  - **Expense**: `/expense amount:<amount> description:<description> [date:<date>]`
+  - **Income**: `/income amount:<amount> description:<description> [date:<date>]`
+  - **Transfer**: `/transfer amount:<amount> description:<description> [date:<date>] [target_amount:<target_amount>]`
+- **Custom / Past Date Support**: Log transactions from previous dates with the optional `date` parameter (e.g. `2026-10-18`, `yesterday`), or click the interactive **📅 Date** button in Discord to open a date picker modal.
 - **Chronological Table Placement**: When logging an older date, the bot finds the exact chronological index and inserts the row in place, keeping Excel's relative row formulas (`Daily Expense`, `Monthly Expense`, `Budget Left`) perfectly accurate.
 - **Interactive UI**: Rich Discord embeds with interactive dropdown menus (`discord.ui.Select`) to pick categories and source/destination accounts.
 - **Smart Row & Discord Limit Management**: Dynamically splits dropdowns when accounts exceed 25 items and sequences selection steps so component rows never exceed Discord's 5-row maximum limit.
 - **Dynamic Excel Sync**: Queries `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` tables dynamically from Office 365.
 - **Excel Formula Compatibility**: Automatically inserts rows into the `Transactions` table and ensures Excel's calculated/formula columns auto-propagate.
-- **On-Demand Cache Refresh**: Run `!sync` in Discord to instantly refresh all categories and accounts whenever you make changes to your Excel sheet.
+- **On-Demand Cache Refresh**: Run `/sync` in Discord to instantly refresh all categories and accounts whenever you make changes to your Excel sheet.
 - **Persistent Microsoft Authentication**: Uses MSAL (Microsoft Authentication Library) with Device Code Flow and local token caching—log in once, and it stays authenticated.
 
 ---
@@ -120,7 +120,6 @@ Edit `.env` with your values:
 ```ini
 # Discord Configuration
 DISCORD_BOT_TOKEN=your_discord_bot_token_here
-DISCORD_COMMAND_PREFIX=!
 
 # Microsoft 365 / Azure App Registration
 MS_CLIENT_ID=your_azure_client_id_here
@@ -129,8 +128,6 @@ MS_TENANT_ID=common
 # Excel File Path (relative to your OneDrive root)
 EXCEL_FILE_PATH=test/test.xlsx
 ```
-
-> **Note**: In the Discord Developer Portal, ensure **Message Content Intent** is enabled under the **Bot** tab.
 
 ---
 
@@ -224,30 +221,21 @@ Access the portal locally or in production at `http://localhost:8000` (or your c
 When deploying to a new server or Docker container, connect your Microsoft 365 account directly from Discord:
 
 ```text
-!setup
+/setup
 ```
-*(or `/setup`)*
 
 1. The bot will send a link button to `https://microsoft.com/devicelogin` and a one-time code.
 2. Click the link and enter the code in your browser.
 3. Once approved, the bot saves the authentication token into the persistent Docker volume (`expense_buddy_data`), enabling both the **Discord Bot** and the **Web Viewer Portal** instantly!
-4. To re-link or change accounts later: `!setup force`.
+4. To re-link or change accounts later: `/setup force:True`.
 
 ---
 
-### 1. Log an Expense (`!exp` / `/exp`)
-In any Discord channel the bot has access to:
+### 1. Log an Expense (`/expense`)
+Use the `/expense` slash command:
 
 ```text
-!exp Coffee 4.50
-!exp 15.00 Lunch
-!exp Coffee 4.50 2026-10-18
-!exp yesterday Lunch at Chipotle 12.50
-!exp 15.00 Team dinner 2d
-```
-Or use the slash command:
-```text
-/exp amount:25.00 description:Groceries date:2026-10-18
+/expense amount:25.00 description:Groceries date:2026-10-18
 ```
 
 1. Select **Expense Category** and **Account (Paid From)**.
@@ -256,17 +244,11 @@ Or use the slash command:
 
 ---
 
-### 2. Log an Income (`!inc` / `/inc`)
+### 2. Log an Income (`/income`)
+Use the `/income` slash command:
+
 ```text
-!inc Salary 3500
-!inc 3500 Salary
-!inc Freelance 500 2026-10-25
-!inc yesterday Cashback 15.00
-```
-Or use the slash command:
-```text
-/inc amount:3500.00 description:Salary date:2026-10-25
-/income amount:50.00 description:Cashback
+/income amount:3500.00 description:Salary date:2026-10-25
 ```
 
 1. Select **Income Category** (from `IncomeCategory` table).
@@ -275,17 +257,12 @@ Or use the slash command:
 
 ---
 
-### 3. Log a Transfer Between Accounts (`!tr` / `/tr`)
+### 3. Log a Transfer Between Accounts (`/transfer`)
+Use the `/transfer` slash command:
+
 ```text
-!tr Savings 200
-!tr 200 Savings
-!tr Loan payback 250 2026-10-25
-!tr yesterday Rent 500
-```
-Or use the slash command:
-```text
-/tr amount:200.00 description:Savings
-/transfer amount:500.00 description:Rent date:2026-10-25
+/transfer amount:200.00 description:Savings date:2026-10-25
+/transfer amount:100.00 description:Transfer to India target_amount:9100.00
 ```
 
 1. Select **Transfer Category** (from `TransferCategory` table).
@@ -295,11 +272,11 @@ Or use the slash command:
 
 ---
 
-### Refresh Categories & Accounts
+### Refresh Categories & Accounts (`/sync`)
 If you add or rename categories or accounts in your Excel workbook:
 
 ```text
-!sync
+/sync
 ```
 Reloads `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` instantly without restarting the bot.
 
@@ -308,5 +285,5 @@ Reloads `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` 
 ## 🛠️ Troubleshooting
 
 - **400 Bad Request on Graph API**: Ensure you are using Delegated authentication (Device Code Flow). Personal OneDrive accounts do not support client credentials (application-only) flow.
-- **Bot doesn't respond to `!exp`**: Ensure **Message Content Intent** is toggled ON in the [Discord Developer Portal](https://discord.com/developers/applications) -> Bot -> Privileged Gateway Intents.
+- **Slash commands not appearing**: Ensure the bot was invited with the `applications.commands` OAuth2 scope enabled in the Discord Developer Portal.
 - **Token expiration**: Tokens are automatically refreshed using the cached refresh token in `.msal_token_cache.bin`.

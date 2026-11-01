@@ -13,7 +13,6 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Discord Configuration
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
-DISCORD_COMMAND_PREFIX = os.getenv("DISCORD_COMMAND_PREFIX", "!")
 
 # Microsoft Graph Configuration
 MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")

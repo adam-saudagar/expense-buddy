@@ -145,7 +145,7 @@ async def login_action(
             request=request,
             name="partials/login_error.html",
             context={
-                "error_message": "Microsoft 365 is not connected yet. Please run '!setup' in Discord to complete first-time authentication.",
+                "error_message": "Microsoft 365 is not connected yet. Please run '/setup' in Discord to complete first-time authentication.",
             },
             status_code=200,
         )

@@ -176,7 +176,7 @@ class ExcelService:
                 return result["access_token"]
 
         if not allow_interactive:
-            raise RuntimeError("Microsoft 365 is not connected. Please run '!setup' in Discord to connect.")
+            raise RuntimeError("Microsoft 365 is not connected. Please run '/setup' in Discord to connect.")
 
         flow = self.initiate_device_login()
         logger.info(flow["message"])

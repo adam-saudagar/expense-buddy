@@ -3,23 +3,8 @@ from datetime import datetime
 from typing import Callable, Dict, List, Optional
 import discord
 
+from helper import format_currency_amount
 from services.excel_service import parse_date_input
-
-
-def format_currency_amount(amount: Optional[float], currency: Optional[str] = "EUR") -> str:
-    """Helper to format amounts with appropriate currency symbol."""
-    if amount is None:
-        return "N/A"
-    curr = (currency or "EUR").upper()
-    symbols = {
-        "EUR": "€",
-        "INR": "₹",
-        "CAD": "CA$",
-        "USD": "$",
-        "GBP": "£",
-    }
-    sym = symbols.get(curr, f"{curr} ")
-    return f"{sym}{amount:,.2f}"
 
 
 class TargetAmountModal(discord.ui.Modal):

@@ -2,12 +2,12 @@ from datetime import datetime
 from typing import Callable, List, Optional
 import discord
 
-from services.excel_service import parse_date_input
+from src.core.utils import parse_date_input
 
 
-class DateModal(discord.ui.Modal, title="Change Expense Date"):
+class IncomeDateModal(discord.ui.Modal, title="Change Income Date"):
     date_input = discord.ui.TextInput(
-        label="Expense Date",
+        label="Income Date",
         placeholder="YYYY-MM-DD (e.g. 2026-10-20), or 'yesterday'",
         required=True,
         max_length=25,
@@ -30,30 +30,31 @@ class DateModal(discord.ui.Modal, title="Change Expense Date"):
         await self.on_date_change(interaction, parsed)
 
 
-class CategorySelect(discord.ui.Select):
+class IncomeCategorySelect(discord.ui.Select):
     def __init__(self, categories: List[str]):
         options = [
             discord.SelectOption(label=cat, value=cat)
             for cat in categories[:25]
         ]
         super().__init__(
-            placeholder="Select Expense Category...",
+            placeholder="Select Income Category...",
             min_values=1,
             max_values=1,
             options=options,
         )
 
     async def callback(self, interaction: discord.Interaction):
-        view: ExpenseView = self.view  # type: ignore
+        view: IncomeView = self.view  # type: ignore
         view.selected_category = self.values[0]
         view.rebuild_items()
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
 
-class AccountSelect(discord.ui.Select):
-    def __init__(self, accounts: List[str], placeholder: str = "Select Account (Paid From)..."):
+class IncomeAccountSelect(discord.ui.Select):
+    def __init__(self, accounts: List[str], placeholder: str = "Select Destination Account (Deposit To)..."):
         options = [
             discord.SelectOption(label=acc, value=acc)
+            for cat in [None]
             for acc in accounts[:25]
         ]
         super().__init__(
@@ -64,13 +65,13 @@ class AccountSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        view: ExpenseView = self.view  # type: ignore
+        view: IncomeView = self.view  # type: ignore
         view.selected_account = self.values[0]
         view.rebuild_items()
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
 
-class ExpenseView(discord.ui.View):
+class IncomeView(discord.ui.View):
     def __init__(
         self,
         author: discord.User | discord.Member,
@@ -95,11 +96,12 @@ class ExpenseView(discord.ui.View):
         self.selected_account: Optional[str] = None
         self.error_message: Optional[str] = None
 
-        # Create dropdowns
-        self.category_select = CategorySelect(categories)
+        # Category dropdown
+        self.category_select = IncomeCategorySelect(categories)
 
+        # Destination Account dropdown(s) (handling > 25 accounts)
         if len(accounts) <= 25:
-            self.account_select = AccountSelect(accounts, "Select Account (Paid From)...")
+            self.account_select = IncomeAccountSelect(accounts, "Select Destination Account (Deposit To)...")
             self.acc_select_1 = None
             self.acc_select_2 = None
         else:
@@ -107,12 +109,12 @@ class ExpenseView(discord.ui.View):
             part1 = accounts[:split_idx]
             part2 = accounts[split_idx:]
             self.account_select = None
-            self.acc_select_1 = AccountSelect(part1, f"Select Account (1 - {len(part1)})...")
-            self.acc_select_2 = AccountSelect(part2, f"Select Account ({len(part1)+1} - {len(accounts)})...")
+            self.acc_select_1 = IncomeAccountSelect(part1, f"Select Account (1 - {len(part1)})...")
+            self.acc_select_2 = IncomeAccountSelect(part2, f"Select Account ({len(part1)+1} - {len(accounts)})...")
 
         # Buttons
         self.confirm_btn = discord.ui.Button(
-            label="Confirm Expense",
+            label="Confirm Income",
             style=discord.ButtonStyle.success,
             disabled=True,
         )
@@ -148,8 +150,7 @@ class ExpenseView(discord.ui.View):
     def rebuild_items(self):
         """
         Dynamically rebuilds the view components.
-        When a dropdown is selected, it is removed from the view.
-        Date change button and action buttons stay easily accessible.
+        When a dropdown is selected, it is removed from the view to keep it compact.
         """
         self.clear_items()
         current_row = 0
@@ -212,19 +213,19 @@ class ExpenseView(discord.ui.View):
 
         if status == "confirmed":
             color = discord.Color.green()
-            title = "✅ Expense Logged to Excel"
+            title = "✅ Income Logged to Excel"
         elif status == "saving":
             color = discord.Color.gold()
-            title = "⏳ Saving Expense to Excel..."
+            title = "⏳ Saving Income to Excel..."
         elif status == "error":
             color = discord.Color.red()
             title = "❌ Error Saving to Excel"
         elif status == "cancelled":
             color = discord.Color.dark_grey()
-            title = "❌ Expense Cancelled"
+            title = "❌ Income Cancelled"
         else:
-            color = discord.Color.blurple()
-            title = "📝 Log New Expense"
+            color = discord.Color.brand_green()
+            title = "💰 Log New Income"
 
         embed = discord.Embed(
             title=title,
@@ -232,22 +233,22 @@ class ExpenseView(discord.ui.View):
             timestamp=datetime.now(),
         )
 
-        embed.add_field(name="Amount", value=f"${self.amount:,.2f}", inline=True)
+        embed.add_field(name="Amount", value=f"+${self.amount:,.2f}", inline=True)
         embed.add_field(name="Description", value=self.description, inline=True)
-        embed.add_field(name="Type", value="Expense", inline=True)
+        embed.add_field(name="Type", value="Income", inline=True)
 
         cat_display = f"**{self.selected_category}**" if self.selected_category else "*Please select below*"
         acc_display = f"**{self.selected_account}**" if self.selected_account else "*Please select below*"
 
         embed.add_field(name="Category", value=cat_display, inline=True)
-        embed.add_field(name="Paid From (Account)", value=acc_display, inline=True)
+        embed.add_field(name="Deposit To (Account)", value=acc_display, inline=True)
         embed.add_field(name="Date", value=date_display, inline=True)
 
         if status == "pending":
             if not self.selected_category or not self.selected_account:
                 embed.set_footer(text="Select Category & Account, or click 'Date' to change date.")
             else:
-                embed.set_footer(text="Ready! Click 'Confirm Expense' to insert into Excel.")
+                embed.set_footer(text="Ready! Click 'Confirm Income' to insert into Excel.")
         elif status == "saving":
             embed.set_footer(text="Inserting into Excel at correct chronological position...")
         elif status == "confirmed":
@@ -258,7 +259,7 @@ class ExpenseView(discord.ui.View):
         return embed
 
     async def _open_date_modal(self, interaction: discord.Interaction):
-        modal = DateModal(
+        modal = IncomeDateModal(
             current_date_str=self.selected_date,
             on_date_change=self._handle_date_change,
         )

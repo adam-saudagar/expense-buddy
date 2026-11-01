@@ -1,87 +1,39 @@
-import re
-import json
-import time
 import logging
+import time
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-import msal
-import requests
 
-import config
+from src.core import config
+from src.core.utils import (
+    EXCEL_EPOCH,
+    clean_onedrive_path,
+    excel_serial_to_date,
+    parse_date_input,
+    parse_serial_date,
+)
+from src.services.graph_client import GraphClient
+from src.services.msal_auth import MsalAuthManager
 
 logger = logging.getLogger("expense-buddy.excel")
 
-CACHE_FILE = config.DATA_DIR / ".msal_token_cache.bin"
-GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0"
-SCOPES = ["Files.ReadWrite", "User.Read"]
-
-# Excel serial epoch (days since Dec 30, 1899)
-EXCEL_EPOCH = datetime(1899, 12, 30)
-
-
-def clean_onedrive_path(raw_path: str) -> str:
-    path = raw_path.strip()
-    if not path:
-        return ""
-    path = re.split(r"[?&]", path)[0]
-    if "onedrive.live.com" in path or "sharepoint.com" in path or path.startswith("http"):
-        match = re.search(r"/personal/[^/]+/(.+)$", path)
-        if match:
-            path = match.group(1)
-        else:
-            match_doc = re.search(r"(Documents/.+)$", path, re.IGNORECASE)
-            if match_doc:
-                path = match_doc.group(1)
-    return path.strip("/")
-
-
-def parse_date_input(val: str) -> Optional[str]:
-    """
-    Parses human-friendly date strings into YYYY-MM-DD.
-    Supports:
-      - 'today', 'yesterday'
-      - '1d', '2d', '3d ago'
-      - 'YYYY-MM-DD', 'DD/MM/YYYY', 'DD.MM.YYYY', 'DD-MM-YYYY'
-    """
-    if not val:
-        return None
-    cleaned = val.strip().lower()
-    now = datetime.now()
-
-    if cleaned in ("today",):
-        return now.strftime("%Y-%m-%d")
-    if cleaned in ("yesterday",):
-        return (now - timedelta(days=1)).strftime("%Y-%m-%d")
-
-    match_rel = re.match(r"^-?(\d+)d(?:ays)?(?:_?ago)?$", cleaned)
-    if match_rel:
-        days = int(match_rel.group(1))
-        return (now - timedelta(days=days)).strftime("%Y-%m-%d")
-
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y/%m/%d"):
-        try:
-            return datetime.strptime(cleaned, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
-    return None
-
 
 class ExcelService:
+    """
+    High-level service interface for managing Office 365 Excel workbook operations,
+    caching categories/accounts, and inserting formatted transactions.
+    """
+
     def __init__(
         self,
         client_id: Optional[str] = None,
         tenant_id: Optional[str] = None,
         file_path: Optional[str] = None,
     ):
-        self.client_id = client_id or config.MS_CLIENT_ID
-        self.tenant_id = tenant_id or config.MS_TENANT_ID or "common"
+        self.auth_manager = MsalAuthManager(client_id=client_id, tenant_id=tenant_id)
         self.file_path = clean_onedrive_path(file_path or config.EXCEL_FILE_PATH)
+        self.graph = GraphClient(auth_manager=self.auth_manager, file_path=self.file_path)
 
-        self.token_cache = msal.SerializableTokenCache()
-        self._load_cache()
-
-        # In-memory caches for fast Discord UI response
+        # In-memory caches for fast Discord UI & Web response
         self._categories_cache: Optional[List[str]] = None
         self._income_categories_cache: Optional[List[str]] = None
         self._transfer_categories_cache: Optional[List[str]] = None
@@ -91,123 +43,32 @@ class ExcelService:
         self._account_types_cache: Optional[Dict[str, str]] = None
         self._table_rows_cache: Dict[str, Tuple[float, List[List[Any]]]] = {}
 
-
-    def _load_cache(self):
-        # Fallback migration if cache exists in BASE_DIR but not DATA_DIR
-        if not CACHE_FILE.exists() and (config.BASE_DIR / ".msal_token_cache.bin").exists():
-            try:
-                CACHE_FILE.write_text((config.BASE_DIR / ".msal_token_cache.bin").read_text(encoding="utf-8"), encoding="utf-8")
-            except Exception as e:
-                logger.warning("Failed to copy token cache to DATA_DIR: %s", e)
-
-        if CACHE_FILE.exists():
-            try:
-                self.token_cache.deserialize(CACHE_FILE.read_text(encoding="utf-8"))
-            except Exception as e:
-                logger.warning("Failed to deserialize token cache: %s", e)
-
-    def _save_cache(self):
-        if self.token_cache.has_state_changed:
-            CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            CACHE_FILE.write_text(self.token_cache.serialize(), encoding="utf-8")
-
-    def _get_authority(self) -> str:
-        return f"https://login.microsoftonline.com/{self.tenant_id}"
-
+    # Delegate authentication methods to MsalAuthManager
     def is_authenticated(self) -> bool:
-        """
-        Checks if a valid account or token exists in the cache.
-        Reloads cache from disk to ensure cross-process synchronization.
-        """
-        self._load_cache()
-        app = msal.PublicClientApplication(
-            client_id=self.client_id,
-            authority=self._get_authority(),
-            token_cache=self.token_cache,
-        )
-        return len(app.get_accounts()) > 0
+        return self.auth_manager.is_authenticated()
 
     def initiate_device_login(self) -> Dict[str, Any]:
-        """
-        Initiates Microsoft Graph Device Code Flow and returns flow dictionary
-        containing 'user_code', 'verification_uri', 'message', 'expires_in'.
-        """
-        app = msal.PublicClientApplication(
-            client_id=self.client_id,
-            authority=self._get_authority(),
-            token_cache=self.token_cache,
-        )
-        flow = app.initiate_device_flow(scopes=SCOPES)
-        if "user_code" not in flow:
-            raise RuntimeError(f"Failed to initiate device flow: {flow}")
-        return flow
+        return self.auth_manager.initiate_device_login()
 
     def complete_device_login(self, flow: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Blocks until user authorizes device flow or expires, then saves token cache.
-        """
-        app = msal.PublicClientApplication(
-            client_id=self.client_id,
-            authority=self._get_authority(),
-            token_cache=self.token_cache,
-        )
-        result = app.acquire_token_by_device_flow(flow)
-        if "access_token" in result:
-            self._save_cache()
-            self.refresh_cache()
-            return result
-        else:
-            err = result.get("error_description") or result.get("error") or "Authentication failed or timed out."
-            raise RuntimeError(err)
+        res = self.auth_manager.complete_device_login(flow)
+        self.refresh_cache()
+        return res
 
     def get_access_token(self, allow_interactive: bool = False) -> str:
-        self._load_cache()
-        app = msal.PublicClientApplication(
-            client_id=self.client_id,
-            authority=self._get_authority(),
-            token_cache=self.token_cache,
-        )
+        return self.auth_manager.get_access_token(allow_interactive=allow_interactive)
 
-        accounts = app.get_accounts()
-        if accounts:
-            result = app.acquire_token_silent(scopes=SCOPES, account=accounts[0])
-            if result and "access_token" in result:
-                self._save_cache()
-                return result["access_token"]
-
-        if not allow_interactive:
-            raise RuntimeError("Microsoft 365 is not connected. Please run '/setup' in Discord to connect.")
-
-        flow = self.initiate_device_login()
-        logger.info(flow["message"])
-        result = self.complete_device_login(flow)
-        return result["access_token"]
-
-
-    def _headers(self) -> Dict[str, str]:
-        token = self.get_access_token()
-        return {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        }
-
-    def _get_item_url_prefix(self) -> str:
-        cleaned = clean_onedrive_path(self.file_path)
-        return f"{GRAPH_BASE_URL}/me/drive/root:/{cleaned}:/workbook"
+    # OneDrive & Table discovery
+    def find_excel_files(self) -> List[Dict[str, str]]:
+        return self.graph.find_excel_files()
 
     def list_tables(self) -> List[Dict[str, Any]]:
-        url = f"{self._get_item_url_prefix()}/tables"
-        res = requests.get(url, headers=self._headers(), timeout=20)
-        res.raise_for_status()
-        return res.json().get("value", [])
+        return self.graph.list_tables()
 
     def get_table_columns(self, table_name: str) -> List[str]:
         if table_name in self._columns_cache:
             return self._columns_cache[table_name]
-        url = f"{self._get_item_url_prefix()}/tables/{table_name}/columns"
-        res = requests.get(url, headers=self._headers(), timeout=20)
-        res.raise_for_status()
-        cols = [c.get("name", "") for c in res.json().get("value", [])]
+        cols = self.graph.get_table_columns(table_name)
         self._columns_cache[table_name] = cols
         return cols
 
@@ -215,16 +76,10 @@ class ExcelService:
         now = time.time()
         if not force_refresh and table_name in self._table_rows_cache:
             cache_time, cached_rows = self._table_rows_cache[table_name]
-            if now - cache_time < 30:  # 30-second cache TTL
+            if now - cache_time < 30:  # 30-second TTL
                 return cached_rows
 
-        url = f"{self._get_item_url_prefix()}/tables/{table_name}/rows"
-        res = requests.get(url, headers=self._headers(), timeout=20)
-        res.raise_for_status()
-        rows = []
-        for row in res.json().get("value", []):
-            values = row.get("values", [[]])[0]
-            rows.append(values)
+        rows = self.graph.get_table_rows(table_name)
         self._table_rows_cache[table_name] = (now, rows)
         return rows
 
@@ -233,7 +88,7 @@ class ExcelService:
             return self._categories_cache
 
         try:
-            rows = self.get_table_rows("ExpenseCategory")
+            rows = self.get_table_rows("ExpenseCategory", force_refresh=force_refresh)
             categories = []
             for row in rows:
                 if row and str(row[0]).strip():
@@ -247,12 +102,11 @@ class ExcelService:
             return self._categories_cache or []
 
     def get_income_categories(self, force_refresh: bool = False) -> List[str]:
-        """Fetches distinct categories from the IncomeCategory table."""
         if not force_refresh and self._income_categories_cache:
             return self._income_categories_cache
 
         try:
-            rows = self.get_table_rows("IncomeCategory")
+            rows = self.get_table_rows("IncomeCategory", force_refresh=force_refresh)
             categories = []
             for row in rows:
                 if row and str(row[0]).strip():
@@ -266,12 +120,11 @@ class ExcelService:
             return self._income_categories_cache or []
 
     def get_transfer_categories(self, force_refresh: bool = False) -> List[str]:
-        """Fetches distinct categories from the TransferCategory table."""
         if not force_refresh and self._transfer_categories_cache:
             return self._transfer_categories_cache
 
         try:
-            rows = self.get_table_rows("TransferCategory")
+            rows = self.get_table_rows("TransferCategory", force_refresh=force_refresh)
             categories = []
             for row in rows:
                 if row and str(row[0]).strip():
@@ -284,13 +137,12 @@ class ExcelService:
             logger.error("Failed to fetch TransferCategory: %s", e)
             return self._transfer_categories_cache or []
 
-
     def get_accounts(self, force_refresh: bool = False) -> List[str]:
         if not force_refresh and self._accounts_cache:
             return self._accounts_cache
 
         try:
-            rows = self.get_table_rows("Accounts")
+            rows = self.get_table_rows("Accounts", force_refresh=force_refresh)
             accounts = []
             currencies = {}
             for row in rows:
@@ -308,9 +160,6 @@ class ExcelService:
             return self._accounts_cache or []
 
     def get_account_currencies(self, force_refresh: bool = False) -> Dict[str, str]:
-        """
-        Returns a dictionary mapping account names to their currency (e.g. {'Revolut': 'EUR', 'SBI Bank Acount': 'INR'}).
-        """
         if not force_refresh and self._account_currencies_cache is not None:
             return self._account_currencies_cache
 
@@ -329,11 +178,8 @@ class ExcelService:
             return self._account_currencies_cache or {}
 
     def get_viewers(self, force_refresh: bool = False) -> List[Dict[str, str]]:
-        """
-        Fetches username and password list from the Viewers table.
-        """
         try:
-            rows = self.get_table_rows("Viewers")
+            rows = self.get_table_rows("Viewers", force_refresh=force_refresh)
             viewers = []
             for row in rows:
                 if row and len(row) >= 2 and str(row[0]).strip():
@@ -347,10 +193,6 @@ class ExcelService:
             return []
 
     def authenticate_viewer(self, username: str, password: str) -> Optional[str]:
-        """
-        Authenticates a viewer against the Viewers table.
-        Returns the canonical username if credentials match, else None.
-        """
         clean_user = username.strip().lower()
         clean_pass = password.strip()
         viewers = self.get_viewers(force_refresh=True)
@@ -360,16 +202,10 @@ class ExcelService:
         return None
 
     def get_account_types(self, force_refresh: bool = False) -> Dict[str, str]:
-        """
-        Returns a mapping of account_name.lower() -> account_type:
-        'recievable', 'payable', 'current', 'saving'.
-        Discovered dynamically from workbook tables (e.g. Table6, Table12, Current, Table13).
-        """
         if not force_refresh and self._account_types_cache is not None:
             return self._account_types_cache
 
-        # add Table to key to get the table name
-        columnToAccountType = {
+        column_to_account_type = {
             "Current": "current",
             "Recievable": "recievable",
             "Payable": "payable",
@@ -378,8 +214,8 @@ class ExcelService:
 
         account_types: Dict[str, str] = {}
         try:
-            for col, t in columnToAccountType.items():
-                rows = self.get_table_rows(col+"Table")
+            for col, t in column_to_account_type.items():
+                rows = self.get_table_rows(f"{col}Table", force_refresh=force_refresh)
                 for r in rows:
                     if r and str(r[0]).strip():
                         account_types[str(r[0]).strip().lower()] = t
@@ -390,19 +226,6 @@ class ExcelService:
             return self._account_types_cache or {}
 
     def get_viewer_accounts(self, username: str, force_refresh: bool = False) -> List[Dict[str, Any]]:
-        """
-        Returns all accounts from the Accounts table assigned to this viewer.
-        Columns: ['Account Name', 'Currency', 'Initial', 'Total In', 'Total Out', 'Current Balance', 'Description', 'Viewer']
-        Enriches each account with perspective-aware color, classification, and status labels:
-        - Non-admin:
-          * Recievable: positive is RED (they owe), negative is GREEN (they overpaid/credit)
-          * Payable: positive is GREEN (they receive), negative is RED
-          * Current / Saving: positive is GREEN, negative is RED
-        - Admin:
-          * Recievable: positive is GREEN (asset), negative is RED
-          * Payable: positive is RED (liability), negative is GREEN
-          * Current / Saving: positive is GREEN, negative is RED
-        """
         clean_user = username.strip().lower()
         is_admin = clean_user == "admin"
         account_types = self.get_account_types(force_refresh=force_refresh)
@@ -419,7 +242,6 @@ class ExcelService:
                     raw_bal = r[5] if len(r) > 5 else 0.0
                     balance = float(raw_bal) if isinstance(raw_bal, (int, float)) else 0.0
 
-                    # Perspective calculation:
                     if is_admin:
                         if acc_type == "recievable":
                             is_positive_good = True
@@ -435,7 +257,6 @@ class ExcelService:
                         else:
                             is_positive_good = True
 
-                    # Color assignment: 'emerald' (green), 'rose' (red), 'neutral' (slate)
                     if abs(balance) < 0.001:
                         color = "neutral"
                         status_label = "Settled"
@@ -497,15 +318,6 @@ class ExcelService:
         is_admin: bool = False,
         force_refresh: bool = False,
     ) -> List[Dict[str, Any]]:
-        """
-        Returns all transactions where From Account or To Account is in account_names.
-        Returned in reverse chronological order (newest first).
-        - For non-admin accounts:
-          * If account is receivable, direction is inverted (incoming to receivable -> outflow/debt; outgoing from receivable -> inflow/credit).
-          * Accounts not assigned to the viewer are concealed from display_account.
-        - For admin accounts:
-          * Standard accounting direction and full route display are preserved.
-        """
         acc_set = {a.strip().lower() for a in account_names}
         account_currency_map: Dict[str, str] = {}
         for acc in self.get_table_rows("Accounts", force_refresh=force_refresh):
@@ -534,54 +346,46 @@ class ExcelService:
                 # Format date
                 s = r[0]
                 if isinstance(s, (int, float)):
-                    date_str = (EXCEL_EPOCH + timedelta(days=s)).strftime("%Y-%m-%d")
+                    date_str = excel_serial_to_date(s)
                 else:
                     date_str = str(s).strip()
 
                 amount = float(r[6]) if isinstance(r[6], (int, float)) else 0.0
                 target_amount = float(r[7]) if len(r) > 7 and isinstance(r[7], (int, float)) else amount
 
-                # Direction, currency, and display_account resolution:
                 if is_from and is_to:
-                    # Internal transfer between two accounts belonging to the viewer
                     direction = "transfer"
                     tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
                     display_amount = amount
                     display_account = f"{from_acc} ➔ {to_acc}"
                     viewer_account = from_acc
                 elif is_to:
-                    # Money transferred TO viewer's account
                     viewer_account = to_acc
                     tx_currency = account_currency_map.get(to_acc.lower(), "EUR")
                     display_amount = target_amount if target_amount > 0 else amount
 
                     to_acc_type = account_types.get(to_acc.lower(), "current")
                     if to_acc_type == "recievable" and not is_admin:
-                        # For viewer: money into receivable means debt increased -> outflow
                         direction = "outgoing"
                     else:
                         direction = "incoming"
 
                     if not is_admin:
-                        # Conceal external unassigned account
                         display_account = to_acc
                     else:
                         display_account = f"{from_acc} ➔ {to_acc}" if from_acc and from_acc != "-" else to_acc
                 else:
-                    # Money transferred FROM viewer's account (is_from)
                     viewer_account = from_acc
                     tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
                     display_amount = amount
 
                     from_acc_type = account_types.get(from_acc.lower(), "current")
                     if from_acc_type == "recievable" and not is_admin:
-                        # For viewer: money from receivable (e.g. pay back / credit) -> inflow
                         direction = "incoming"
                     else:
                         direction = "outgoing"
 
                     if not is_admin:
-                        # Conceal external unassigned account
                         display_account = from_acc
                     else:
                         display_account = f"{from_acc} ➔ {to_acc}" if to_acc and to_acc != "-" else from_acc
@@ -602,7 +406,6 @@ class ExcelService:
                     "direction": direction,
                 })
 
-            # Reverse chronological order (newest first)
             matched.reverse()
             return matched
         except Exception as e:
@@ -617,19 +420,6 @@ class ExcelService:
         self.get_accounts(force_refresh=True)
         self.get_account_currencies(force_refresh=True)
 
-    def _parse_serial_date(self, date_str: str) -> Tuple[int, datetime]:
-        """Parses a date string into an Excel serial integer and a datetime object."""
-        parsed = parse_date_input(date_str)
-        if parsed:
-            dt = datetime.strptime(parsed, "%Y-%m-%d")
-        else:
-            try:
-                dt = datetime.strptime(date_str, "%Y-%m-%d")
-            except ValueError:
-                dt = datetime.now()
-        serial_date = (dt - EXCEL_EPOCH).days
-        return serial_date, dt
-
     def _insert_transaction_row(
         self,
         row_values: List[Any],
@@ -637,10 +427,6 @@ class ExcelService:
         dt: datetime,
         log_type: str = "transaction",
     ) -> Dict[str, Any]:
-        """
-        Pads row_values and inserts into Transactions table at the correct chronological index.
-        """
-        # Pad with None for calculated columns up to total columns count
         try:
             columns = self.get_table_columns("Transactions")
             total_cols = len(columns)
@@ -650,37 +436,31 @@ class ExcelService:
         if len(row_values) < total_cols:
             row_values.extend([None] * (total_cols - len(row_values)))
 
-        # Find the correct insertion index to preserve chronological ordering
         rows = self.get_table_rows("Transactions")
         insert_index: Optional[int] = None
         for i in range(len(rows) - 1, -1, -1):
             s = rows[i][0] if rows[i] else None
-            # Only consider valid realistic Excel dates (years 1982 to 2105)
             if isinstance(s, (int, float)) and 30000 <= s <= 75000:
                 if s <= serial_date:
                     insert_index = i + 1
                     break
 
-        url = f"{self._get_item_url_prefix()}/tables/Transactions/rows/add"
-        payload: Dict[str, Any] = {"values": [row_values]}
-
         date_human = dt.strftime("%Y-%m-%d")
         if insert_index is not None and insert_index < len(rows):
-            payload["index"] = insert_index
             logger.info(
                 "Inserting %s row for %s (serial %d) at chronological table index %d",
                 log_type, date_human, serial_date, insert_index
             )
+            res = self.graph.add_table_row("Transactions", row_values, index=insert_index)
         else:
             logger.info(
                 "Appending %s row for %s (serial %d) at end of Transactions table",
                 log_type, date_human, serial_date
             )
+            res = self.graph.add_table_row("Transactions", row_values)
 
-        res = requests.post(url, headers=self._headers(), json=payload, timeout=25)
-        res.raise_for_status()
         self._table_rows_cache.pop("Transactions", None)
-        return res.json()
+        return res
 
     def add_expense_transaction(
         self,
@@ -690,11 +470,7 @@ class ExcelService:
         account: str,
         amount: float,
     ) -> Dict[str, Any]:
-        """
-        Inserts an Expense row into Transactions:
-        [Date, Description, "Expense", Category, From Account, "-", Amount, Target Amount]
-        """
-        serial_date, dt = self._parse_serial_date(date_str)
+        serial_date, dt = parse_serial_date(date_str)
         row_values: List[Any] = [
             serial_date,
             description,
@@ -717,11 +493,7 @@ class ExcelService:
         from_source: str = "-",
         target_amount: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """
-        Inserts an Income row into Transactions:
-        [Date, Description, "Income", Category, From Source, To Account, Amount, Target Amount]
-        """
-        serial_date, dt = self._parse_serial_date(date_str)
+        serial_date, dt = parse_serial_date(date_str)
         tgt_amt = target_amount if target_amount is not None else amount
         row_values: List[Any] = [
             serial_date,
@@ -745,11 +517,7 @@ class ExcelService:
         amount: float,
         target_amount: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """
-        Inserts a Transfer row into Transactions:
-        [Date, Description, "Transfer", Category, From Account, To Account, Amount, Target Amount]
-        """
-        serial_date, dt = self._parse_serial_date(date_str)
+        serial_date, dt = parse_serial_date(date_str)
         tgt_amt = target_amount if target_amount is not None else amount
         row_values: List[Any] = [
             serial_date,
@@ -762,4 +530,3 @@ class ExcelService:
             tgt_amt,
         ]
         return self._insert_transaction_row(row_values, serial_date, dt, log_type="transfer")
-

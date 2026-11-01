@@ -1,0 +1,282 @@
+import asyncio
+import logging
+from typing import Optional
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from src.core.utils import parse_date_input
+from src.services.excel_service import ExcelService
+from src.bot.ui.expense_view import ExpenseView
+from src.bot.ui.income_view import IncomeView
+from src.bot.ui.transfer_view import TransferView
+
+logger = logging.getLogger("expense-buddy.transactions")
+
+
+class TransactionsCog(commands.Cog, name="Transactions"):
+    def __init__(self, bot: commands.Bot, excel_service: ExcelService):
+        self.bot = bot
+        self.excel_service = excel_service
+
+    async def handle_save_to_excel(
+        self,
+        date: str,
+        description: str,
+        category: str,
+        account: str,
+        amount: float,
+    ):
+        """Worker function executed when user confirms an expense."""
+        logger.info(
+            "Saving expense to Excel: Date=%s, Desc=%s, Cat=%s, Acc=%s, Amount=%s",
+            date, description, category, account, amount,
+        )
+        await asyncio.to_thread(
+            self.excel_service.add_expense_transaction,
+            date_str=date,
+            description=description,
+            category=category,
+            account=account,
+            amount=amount,
+        )
+        logger.info("Successfully recorded expense row in Excel Transactions table for %s!", date)
+
+    async def handle_save_income_to_excel(
+        self,
+        date: str,
+        description: str,
+        category: str,
+        account: str,
+        amount: float,
+    ):
+        """Worker function executed when user confirms an income."""
+        logger.info(
+            "Saving income to Excel: Date=%s, Desc=%s, Cat=%s, Acc=%s, Amount=%s",
+            date, description, category, account, amount,
+        )
+        await asyncio.to_thread(
+            self.excel_service.add_income_transaction,
+            date_str=date,
+            description=description,
+            category=category,
+            to_account=account,
+            amount=amount,
+        )
+        logger.info("Successfully recorded income row in Excel Transactions table for %s!", date)
+
+    async def handle_save_transfer_to_excel(
+        self,
+        date: str,
+        description: str,
+        category: str,
+        from_account: str,
+        to_account: str,
+        amount: float,
+        target_amount: Optional[float] = None,
+    ):
+        """Worker function executed when user confirms a transfer."""
+        effective_target = target_amount if target_amount is not None else amount
+        logger.info(
+            "Saving transfer to Excel: Date=%s, Desc=%s, Cat=%s, From=%s, To=%s, Amount=%s, TargetAmount=%s",
+            date, description, category, from_account, to_account, amount, effective_target,
+        )
+        await asyncio.to_thread(
+            self.excel_service.add_transfer_transaction,
+            date_str=date,
+            description=description,
+            category=category,
+            from_account=from_account,
+            to_account=to_account,
+            amount=amount,
+            target_amount=effective_target,
+        )
+        logger.info("Successfully recorded transfer row in Excel Transactions table for %s!", date)
+
+    @app_commands.command(name="expense", description="Log an expense into Excel (supports custom date)")
+    @app_commands.describe(
+        amount="Amount spent (e.g. 12.50)",
+        description="What did you spend on? (e.g. Coffee, Lunch)",
+        date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+    )
+    async def slash_expense(
+        self,
+        interaction: discord.Interaction,
+        amount: float,
+        description: str,
+        date: Optional[str] = None,
+    ):
+        if not self.excel_service.is_authenticated():
+            await interaction.response.send_message(
+                "⚠️ Microsoft 365 is not connected yet! Please run `/setup` first.",
+                ephemeral=True,
+            )
+            return
+
+        if amount <= 0:
+            await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
+            return
+
+        date_str = None
+        if date:
+            date_str = parse_date_input(date)
+            if not date_str:
+                await interaction.response.send_message(
+                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                    ephemeral=True,
+                )
+                return
+
+        categories = await asyncio.to_thread(self.excel_service.get_categories)
+        accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+
+        if not categories or not accounts:
+            await interaction.response.send_message(
+                "⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
+                ephemeral=True,
+            )
+            return
+
+        view = ExpenseView(
+            author=interaction.user,
+            description=description,
+            amount=amount,
+            categories=categories,
+            accounts=accounts,
+            date_str=date_str,
+            on_confirm_callback=self.handle_save_to_excel,
+        )
+
+        embed = view.build_embed(status="pending")
+        await interaction.response.send_message(embed=embed, view=view)
+
+    @app_commands.command(name="income", description="Log an income into Excel (supports custom date)")
+    @app_commands.describe(
+        amount="Amount earned/received (e.g. 3500.00)",
+        description="What was the income from? (e.g. Salary, Freelance)",
+        date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+    )
+    async def slash_income(
+        self,
+        interaction: discord.Interaction,
+        amount: float,
+        description: str,
+        date: Optional[str] = None,
+    ):
+        if not self.excel_service.is_authenticated():
+            await interaction.response.send_message(
+                "⚠️ Microsoft 365 is not connected yet! Please run `/setup` first.",
+                ephemeral=True,
+            )
+            return
+
+        if amount <= 0:
+            await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
+            return
+
+        date_str = None
+        if date:
+            date_str = parse_date_input(date)
+            if not date_str:
+                await interaction.response.send_message(
+                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                    ephemeral=True,
+                )
+                return
+
+        categories = await asyncio.to_thread(self.excel_service.get_income_categories)
+        accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+
+        if not categories or not accounts:
+            await interaction.response.send_message(
+                "⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
+                ephemeral=True,
+            )
+            return
+
+        view = IncomeView(
+            author=interaction.user,
+            description=description,
+            amount=amount,
+            categories=categories,
+            accounts=accounts,
+            date_str=date_str,
+            on_confirm_callback=self.handle_save_income_to_excel,
+        )
+
+        embed = view.build_embed(status="pending")
+        await interaction.response.send_message(embed=embed, view=view)
+
+    @app_commands.command(
+        name="transfer",
+        description="Log a transfer between accounts in Excel (supports custom date & target amount)",
+    )
+    @app_commands.describe(
+        amount="Amount to transfer from source account",
+        description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
+        date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+        target_amount="Optional amount received in destination account if currencies differ",
+    )
+    async def slash_transfer(
+        self,
+        interaction: discord.Interaction,
+        amount: float,
+        description: str,
+        date: Optional[str] = None,
+        target_amount: Optional[float] = None,
+    ):
+        if not self.excel_service.is_authenticated():
+            await interaction.response.send_message(
+                "⚠️ Microsoft 365 is not connected yet! Please run `/setup` first.",
+                ephemeral=True,
+            )
+            return
+
+        if amount <= 0:
+            await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
+            return
+
+        if target_amount is not None and target_amount <= 0:
+            await interaction.response.send_message("⚠️ Target amount must be greater than 0.", ephemeral=True)
+            return
+
+        date_str = None
+        if date:
+            date_str = parse_date_input(date)
+            if not date_str:
+                await interaction.response.send_message(
+                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                    ephemeral=True,
+                )
+                return
+
+        categories = await asyncio.to_thread(self.excel_service.get_transfer_categories)
+        accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+        account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+
+        if not categories or not accounts:
+            await interaction.response.send_message(
+                "⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
+                ephemeral=True,
+            )
+            return
+
+        view = TransferView(
+            author=interaction.user,
+            description=description,
+            amount=amount,
+            categories=categories,
+            accounts=accounts,
+            account_currencies=account_currencies,
+            date_str=date_str,
+            target_amount=target_amount,
+            on_confirm_callback=self.handle_save_transfer_to_excel,
+        )
+
+        embed = view.build_embed(status="pending")
+        await interaction.response.send_message(embed=embed, view=view)
+
+
+async def setup(bot: commands.Bot):
+    excel_service = getattr(bot, "excel_service", None) or ExcelService()
+    await bot.add_cog(TransactionsCog(bot, excel_service))

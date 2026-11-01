@@ -1,36 +1,13 @@
-"""
-================================================================================
-🧪 Test: Live Excel Account Types Verification
-================================================================================
-
-PURPOSE:
-  Tests `ExcelService.get_account_types(force_refresh=True)` by querying the live
-  Office 365 Excel workbook, dynamically mapping each account to its classification:
-    - 'current'    : Checking accounts, cash, credit cards (from CurrentTable)
-    - 'recievable' : People who owe you money / IOUs (from RecievableTable)
-    - 'payable'    : Money you owe to others (from PayableTable)
-    - 'saving'     : Savings accounts / reserves (from SavingTable)
-
-  The discovered accounts are printed grouped by category and compared against
-  `EXPECTED_ACCOUNT_TYPES` imported from `expected_account_types.py`.
-
-USAGE:
-  Run directly from your terminal:
-    .venv/bin/python3 test_account_types.py
-
-CONFIGURATION:
-  Expected account classifications are stored in:
-    `expected_account_types.py` (git-ignored for privacy)
-
-  If running on a fresh setup without `expected_account_types.py`, copy the template:
-    cp expected_account_types.example.py expected_account_types.py
-  and fill in your expected accounts.
-================================================================================
-"""
-
 import sys
 from collections import defaultdict
-from services.excel_service import ExcelService
+from pathlib import Path
+
+# Ensure project root is in sys.path
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from src.services.excel_service import ExcelService
 
 # Attempt to load expected classifications from the git-ignored configuration file
 try:

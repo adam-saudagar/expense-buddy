@@ -3,8 +3,8 @@ from datetime import datetime
 from typing import Callable, Dict, List, Optional
 import discord
 
-from helper import format_currency_amount
-from services.excel_service import parse_date_input
+from src.core.formatting import format_currency_amount
+from src.core.utils import parse_date_input
 
 
 class TargetAmountModal(discord.ui.Modal):

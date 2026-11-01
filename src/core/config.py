@@ -2,13 +2,14 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent
+# BASE_DIR points to the project root directory where .env resides
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 # Load .env if present
 load_dotenv(BASE_DIR / ".env")
 
 # Data directory for persistent storage (token cache, logs)
-DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR))
+DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Discord Configuration
@@ -24,4 +25,3 @@ EXCEL_FILE_PATH = os.getenv("EXCEL_FILE_PATH", "Expenses.xlsx")
 WEB_HOST = os.getenv("WEB_HOST", "0.0.0.0")
 WEB_PORT = int(os.getenv("WEB_PORT", os.getenv("PORT", 8000)))
 SESSION_SECRET = os.getenv("SESSION_SECRET", "expense-buddy-viewer-portal-secret-key-365")
-

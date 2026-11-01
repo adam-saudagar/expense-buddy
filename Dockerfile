@@ -3,6 +3,7 @@ FROM python:3.12-slim
 # Prevent python from writing pyc files and buffer outputs
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
     DATA_DIR=/app/data
 
 WORKDIR /app
@@ -23,5 +24,3 @@ COPY . .
 
 # Ensure data directory exists for token cache and logs
 RUN mkdir -p /app/data
-
-

@@ -1,6 +1,8 @@
 import sys
-from services.excel_service import ExcelService, clean_onedrive_path
-import config
+from src.services.excel_service import ExcelService
+from src.core.utils import clean_onedrive_path
+from src.core import config
+
 
 def main():
     print("=" * 65)
@@ -41,38 +43,32 @@ def main():
         print(f"   ✅ Successfully connected! Found {len(tables)} tables: {table_names}")
 
         print("\n4. Checking required tables:")
-        # Check ExpenseCategory
         if "ExpenseCategory" in table_names:
             cats = service.get_categories("ExpenseCategory")
             print(f"   ✅ ExpenseCategory ({len(cats)} items): {cats[:8]}")
         else:
             print("   ⚠️ Table 'ExpenseCategory' not found in workbook.")
 
-        # Check Accounts
         if "Accounts" in table_names:
             accs = service.get_accounts("Accounts")
             print(f"   ✅ Accounts ({len(accs)} items): {accs}")
         else:
             print("   ⚠️ Table 'Accounts' not found in workbook.")
 
-        # Check Transactions
         if "Transactions" in table_names:
             rows = service.get_table_rows("Transactions")
-            print(f"   ✅ Transactions table detected ({len(rows)} existing rows).")
+            print(f"   ✅ Transactions ({len(rows)} recorded entries)")
         else:
             print("   ⚠️ Table 'Transactions' not found in workbook.")
 
         print("\n" + "=" * 65)
-        print("🎉 Step 3 verification SUCCESSFUL! Everything is ready for live logging.")
+        print("🎉 All checks complete!")
         print("=" * 65)
 
-    except FileNotFoundError as fnf:
-        print(f"\n❌ {fnf}")
-        print("\nPlease check the file list above and set EXCEL_FILE_PATH in .env to the exact path shown.")
-        sys.exit(1)
     except Exception as e:
-        print(f"\n❌ Error during Excel integration test: {e}")
+        print(f"\n❌ Error during test: {e}")
         sys.exit(1)
+
 
 if __name__ == "__main__":
     main()

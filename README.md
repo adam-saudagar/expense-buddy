@@ -27,18 +27,36 @@ An interactive Discord bot built with Python that logs personal expenses directl
 expense-buddy/
 ├── .env.example              # Environment variables template
 ├── .env                      # Your local secret credentials (git-ignored)
+├── Dockerfile                # Multi-service container image definition
+├── docker-compose.yml        # Orchestration for bot and web services
+├── pyproject.toml            # Python packaging and project metadata
 ├── requirements.txt          # Python dependencies
-├── config.py                 # Configuration and environment variable loader
-├── bot.py                    # Main Discord bot entry point and commands
-├── test_excel.py             # CLI utility to verify Excel connection & table discovery
-├── bot.log                   # Application runtime log file
-├── ui/
-│   ├── expense_view.py       # Interactive Expense View (category & account selects)
-│   ├── income_view.py        # Interactive Income View (category & destination selects)
-│   └── transfer_view.py      # Interactive Transfer View (category, from & to selects)
-├── services/
-│   └── excel_service.py      # Microsoft Graph API integration & Excel client
-└── web/                      # FastAPI & HTMX Web Viewer Portal
+├── data/                     # Persistent local volume (logs, MSAL token cache)
+├── src/                      # Source code package
+│   ├── core/                 # Shared core configurations, formatting, & utilities
+│   │   ├── config.py         # Environment configuration loader
+│   │   ├── formatting.py     # Unified currency and number formatting
+│   │   └── utils.py          # Date parsing, Excel date serialization & path cleaning
+│   ├── services/             # External integration services
+│   │   ├── msal_auth.py      # Microsoft MSAL authentication & token caching
+│   │   ├── graph_client.py   # Microsoft Graph API REST wrapper
+│   │   └── excel_service.py  # High-level Excel workbook & transaction service facade
+│   ├── bot/                  # Discord Bot application
+│   │   ├── main.py           # Bot entry point and Discord client lifecycle
+│   │   ├── cogs/             # Modular Discord slash command groups (Cogs)
+│   │   │   ├── setup.py      # /setup command
+│   │   │   ├── transactions.py # /expense, /income, /transfer commands
+│   │   │   └── sync.py       # /sync cache refresh command
+│   │   └── ui/               # Discord interactive views, dropdowns, and modals
+│   │       ├── expense_view.py
+│   │       ├── income_view.py
+│   │       └── transfer_view.py
+│   └── web/                  # FastAPI & HTMX Web Viewer Portal
+│       ├── app.py            # FastAPI application & route endpoints
+│       └── templates/        # Jinja2 HTML templates & partials
+└── tests/                    # Unit and integration test suite
+    ├── unit/                 # Fast unit tests (formatting, date parsing, path utils)
+    └── integration/          # Live OneDrive/Excel verification tests
 ```
 
 ---
@@ -133,10 +151,10 @@ EXCEL_FILE_PATH=test/test.xlsx
 
 ### 5. Verify Excel Connection
 
-Run the verification script before starting the bot:
+Run the verification test before starting the bot:
 
 ```bash
-.venv/bin/python test_excel.py
+.venv/bin/python tests/integration/test_excel.py
 ```
 
 - If running for the first time, it will prompt you with a one-time login link (`https://login.microsoft.com/device`) and code.
@@ -148,24 +166,32 @@ Run the verification script before starting the bot:
 ### 6. Run the Discord Bot
 
 ```bash
-.venv/bin/python bot.py
+.venv/bin/python -m src.bot.main
 ```
 
 To run in the background on a server/Linux machine:
 
 ```bash
-nohup .venv/bin/python bot.py > /dev/null 2>&1 &
+nohup .venv/bin/python -m src.bot.main > /dev/null 2>&1 &
 ```
 
 Or view logs in real time:
 
 ```bash
-tail -f bot.log
+tail -f data/bot.log
 ```
 
 ---
 
-### 7. Run with Docker & Docker Compose 🐳
+### 7. Run the Web Viewer Portal
+
+```bash
+uvicorn src.web.app:app --host 0.0.0.0 --port 8000
+```
+
+---
+
+### 8. Run with Docker & Docker Compose 🐳
 
 Expense Buddy runs as decoupled microservices using Docker Compose:
 - **`web`**: The FastAPI & HTMX Web Portal accessible at `http://localhost:8000`.

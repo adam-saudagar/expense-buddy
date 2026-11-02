@@ -9,7 +9,7 @@ description: >-
 # Expense Buddy Development & Operations Runbook
 
 Expense Buddy is an interactive personal finance system consisting of:
-1. **Discord Bot** (`discord.py`): Interactive slash commands (`/expense`, `/income`, `/transfer`, `/setup`, `/sync`) with dynamic dropdowns and modals.
+1. **Discord Bot** (`discord.py`): Interactive slash commands (`/expense`, `/income`, `/transfer`, `/setup`, `/sync`, `/setting timezone`) with dynamic dropdowns and modals.
 2. **Web Viewer Portal** (`FastAPI` + `Jinja2` + `HTMX`): Perspective-aware dashboard for non-admin viewers and admin with account scoping and debounced live search.
 3. **Office 365 Excel Sync** (`Microsoft Graph API` + `MSAL`): Reads and writes transactions chronologically directly into OneDrive Excel workbooks.
 
@@ -42,7 +42,8 @@ expense-buddy/
 │   │   ├── cogs/                     # Discord slash command groups
 │   │   │   ├── setup.py              # /setup command & Microsoft login link view
 │   │   │   ├── transactions.py       # /expense, /income, /transfer commands & async handlers
-│   │   │   └── sync.py               # /sync on-demand cache refresh command
+│   │   │   ├── sync.py               # /sync on-demand cache refresh command
+│   │   │   └── settings.py           # /setting timezone configuration command
 │   │   └── ui/                       # Discord interactive UI components
 │   │       ├── expense_view.py       # ExpenseView dropdowns & DateModal
 │   │       ├── income_view.py        # IncomeView dropdowns & IncomeDateModal
@@ -173,3 +174,13 @@ The Excel sheet in OneDrive requires the following tables:
   - Accounts: `"Bank Alpha"`, `"Bank Beta"`, `"Savings Account"`, `"Credit Card"`, `"Cash Wallet"`, `"Personal Loan"`
   - Users: `"alice"`, `"bob"`, `"viewer1"`
   - Categories: `"Groceries"`, `"Utilities"`, `"Salary"`
+
+### 7. Slash Command Architecture (Single Command per Operation)
+- **Strictly One Command per Operation**: Every bot feature has exactly one dedicated slash command.
+- **No Command Aliases**: Never create alias command groups or secondary shortcut commands for the same operation (e.g. use strictly `/setting timezone`, never create aliases like `/settings` or `/timezone`).
+
+### 8. Timezone Management & Date Evaluation
+- Bot dates default to the configured local timezone stored persistently in `data/settings.json`.
+- Users view or update the timezone solely via `/setting timezone [timezone]`.
+- All transaction views (`ExpenseView`, `IncomeView`, `TransferView`) evaluate today's default date using `get_current_date()` from `src.core.utils`.
+

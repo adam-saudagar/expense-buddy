@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from src.core.utils import (
     clean_onedrive_path,
     excel_serial_to_date,
+    get_current_datetime,
     parse_date_input,
     parse_serial_date,
 )
@@ -18,7 +19,7 @@ class TestUtils(unittest.TestCase):
         )
 
     def test_parse_date_input(self):
-        now = datetime.now()
+        now = get_current_datetime()
         self.assertEqual(parse_date_input("today"), now.strftime("%Y-%m-%d"))
         self.assertEqual(parse_date_input("yesterday"), (now - timedelta(days=1)).strftime("%Y-%m-%d"))
         self.assertEqual(parse_date_input("2d"), (now - timedelta(days=2)).strftime("%Y-%m-%d"))

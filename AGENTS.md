@@ -29,7 +29,9 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
 - Respect Discord's strict limits:
   - Max 25 items per `discord.ui.Select`. Never instantiate a `discord.ui.Select` with 0 options (triggers Discord HTTP 400).
   - Max 5 action rows per message.
+- Strictly one command per operation: Never create command aliases or redundant shortcuts (e.g. use strictly `/setting timezone`, never create aliases like `/settings` or `/timezone`).
 - Account Selection: Split accounts into `⚡ Recent Accounts...` (top 10 recent, filtered by command type) and `📂 Other Accounts...` (remaining). If all accounts are recent, render a single dropdown.
+- Timezone & Dates: Always use `get_current_date()` and `get_current_datetime()` from `src.core.utils`. Users manage timezone via `/setting timezone`.
 - Always use asynchronous wrappers (`asyncio.to_thread`) when invoking blocking Excel operations.
 
 ## 🌐 Web Portal Guidelines

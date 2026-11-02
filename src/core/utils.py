@@ -2,8 +2,88 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
+import zoneinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from src.core import config
+
 # Excel serial epoch (days since Dec 30, 1899)
 EXCEL_EPOCH = datetime(1899, 12, 30)
+
+
+def resolve_timezone(input_str: str) -> Optional[str]:
+    """
+    Resolves human input, abbreviations, or IANA strings into a valid canonical IANA timezone.
+    Returns None if the timezone cannot be resolved.
+    """
+    raw = input_str.strip()
+    if not raw:
+        return None
+
+    # 1. Direct ZoneInfo lookup
+    try:
+        zi = ZoneInfo(raw)
+        return zi.key
+    except Exception:
+        pass
+
+    # 2. Common abbreviations
+    abbrs = {
+        "ist": "Asia/Kolkata",
+        "cet": "Europe/Berlin",
+        "cest": "Europe/Berlin",
+        "gmt": "UTC",
+        "utc": "UTC",
+        "est": "America/New_York",
+        "edt": "America/New_York",
+        "cst": "America/Chicago",
+        "pst": "America/Los_Angeles",
+        "pdt": "America/Los_Angeles",
+        "bst": "Europe/London",
+        "jst": "Asia/Tokyo",
+        "aest": "Australia/Sydney",
+    }
+    if raw.lower() in abbrs:
+        return abbrs[raw.lower()]
+
+    # 3. Case-insensitive match against all available timezones
+    all_tzs = zoneinfo.available_timezones()
+    lower_map = {tz.lower(): tz for tz in all_tzs}
+    if raw.lower() in lower_map:
+        return lower_map[raw.lower()]
+
+    # 4. Suffix match (e.g. 'Berlin' -> 'Europe/Berlin')
+    cleaned_suffix = raw.lower().replace(" ", "_")
+    matches = [tz for tz in all_tzs if tz.lower().endswith(f"/{cleaned_suffix}")]
+    if len(matches) == 1:
+        return matches[0]
+
+    return None
+
+
+def get_timezone() -> ZoneInfo:
+    """
+    Returns the configured ZoneInfo instance, falling back to UTC if invalid.
+    """
+    tz_name = config.get_timezone_name()
+    try:
+        return ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, Exception):
+        return ZoneInfo("UTC")
+
+
+def get_current_datetime() -> datetime:
+    """
+    Returns the current datetime in the configured timezone.
+    """
+    return datetime.now(get_timezone())
+
+
+def get_current_date() -> str:
+    """
+    Returns today's date formatted as YYYY-MM-DD in the configured timezone.
+    """
+    return get_current_datetime().strftime("%Y-%m-%d")
 
 
 def clean_onedrive_path(raw_path: str) -> str:
@@ -27,7 +107,7 @@ def clean_onedrive_path(raw_path: str) -> str:
 
 def parse_date_input(val: str) -> Optional[str]:
     """
-    Parses human-friendly date strings into YYYY-MM-DD.
+    Parses human-friendly date strings into YYYY-MM-DD using the configured timezone.
     Supports:
       - 'today', 'yesterday'
       - '1d', '2d', '3d ago'
@@ -36,7 +116,7 @@ def parse_date_input(val: str) -> Optional[str]:
     if not val:
         return None
     cleaned = val.strip().lower()
-    now = datetime.now()
+    now = get_current_datetime()
 
     if cleaned in ("today",):
         return now.strftime("%Y-%m-%d")
@@ -67,7 +147,7 @@ def parse_serial_date(date_str: str) -> Tuple[int, datetime]:
         try:
             dt = datetime.strptime(date_str, "%Y-%m-%d")
         except ValueError:
-            dt = datetime.now()
+            dt = get_current_datetime().replace(tzinfo=None)
     serial_date = (dt - EXCEL_EPOCH).days
     return serial_date, dt
 

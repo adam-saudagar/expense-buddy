@@ -32,6 +32,7 @@ class ExpenseBuddyBot(commands.Bot):
             "src.bot.cogs.setup",
             "src.bot.cogs.transactions",
             "src.bot.cogs.sync",
+            "src.bot.cogs.settings",
         ]
         for cog in cogs:
             try:

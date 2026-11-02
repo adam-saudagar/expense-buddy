@@ -4,7 +4,7 @@ from typing import Callable, Dict, List, Optional
 import discord
 
 from src.core.formatting import format_currency_amount
-from src.core.utils import parse_date_input
+from src.core.utils import get_current_date, get_current_datetime, parse_date_input
 
 
 class TargetAmountModal(discord.ui.Modal):
@@ -158,7 +158,7 @@ class TransferView(discord.ui.View):
         self.target_amount: Optional[float] = target_amount
         self.on_confirm_callback = on_confirm_callback
 
-        self.selected_date: str = date_str or datetime.now().strftime("%Y-%m-%d")
+        self.selected_date: str = date_str or get_current_date()
         self.selected_category: Optional[str] = None
         self.selected_from_account: Optional[str] = None
         self.selected_to_account: Optional[str] = None
@@ -213,7 +213,7 @@ class TransferView(discord.ui.View):
         return self.get_account_currency(self.selected_from_account) != self.get_account_currency(self.selected_to_account)
 
     def _format_date_label(self) -> str:
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        today_str = get_current_date()
         if self.selected_date == today_str:
             return "📅 Date: Today"
         return f"📅 Date: {self.selected_date}"
@@ -446,7 +446,7 @@ class TransferView(discord.ui.View):
         return True
 
     def build_embed(self, status: str = "pending") -> discord.Embed:
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        today_str = get_current_date()
         date_display = (
             f"**{self.selected_date}** *(Today)*"
             if self.selected_date == today_str
@@ -476,7 +476,7 @@ class TransferView(discord.ui.View):
         embed = discord.Embed(
             title=title,
             color=color,
-            timestamp=datetime.now(),
+            timestamp=get_current_datetime(),
         )
 
         # Amount from source

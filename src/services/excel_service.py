@@ -177,6 +177,60 @@ class ExcelService:
             logger.error("Failed to fetch account currencies: %s", e)
             return self._account_currencies_cache or {}
 
+    def get_recent_accounts(
+        self,
+        limit: int = 10,
+        transaction_type: Optional[str] = None,
+        force_refresh: bool = False,
+    ) -> List[str]:
+        """
+        Retrieves the most recently used accounts from the Transactions table,
+        optionally filtered by transaction_type ("Expense", "Income", "Transfer").
+        Preserves canonical casing from the Accounts table and avoids duplicates.
+        """
+        try:
+            accounts = self.get_accounts(force_refresh=force_refresh)
+            account_map = {acc.strip().lower(): acc for acc in accounts}
+            rows = self.get_table_rows("Transactions", force_refresh=force_refresh)
+
+            recent_accounts: List[str] = []
+            seen = set()
+
+            clean_type = transaction_type.strip().lower() if transaction_type else None
+
+            # Scan transactions in reverse chronological order (newest first)
+            for r in reversed(rows):
+                if not r or len(r) < 6:
+                    continue
+
+                row_type = str(r[2]).strip().lower() if r[2] else ""
+                if clean_type and row_type != clean_type:
+                    continue
+
+                from_acc = str(r[4]).strip() if len(r) > 4 and r[4] else ""
+                to_acc = str(r[5]).strip() if len(r) > 5 and r[5] else ""
+
+                if clean_type == "expense":
+                    candidates = [from_acc]
+                elif clean_type == "income":
+                    candidates = [to_acc]
+                else:
+                    candidates = [from_acc, to_acc]
+
+                for c in candidates:
+                    if c and c != "-" and c.lower() in account_map:
+                        canonical = account_map[c.lower()]
+                        if canonical not in seen:
+                            seen.add(canonical)
+                            recent_accounts.append(canonical)
+                            if len(recent_accounts) >= limit:
+                                return recent_accounts
+
+            return recent_accounts
+        except Exception as e:
+            logger.error("Failed to fetch recent accounts: %s", e)
+            return []
+
     def get_viewers(self, force_refresh: bool = False) -> List[Dict[str, str]]:
         try:
             rows = self.get_table_rows("Viewers", force_refresh=force_refresh)
@@ -414,6 +468,7 @@ class ExcelService:
 
     def refresh_cache(self):
         """Forces refreshing all category and account caches from the live workbook."""
+        self._table_rows_cache.clear()
         self.get_categories(force_refresh=True)
         self.get_income_categories(force_refresh=True)
         self.get_transfer_categories(force_refresh=True)

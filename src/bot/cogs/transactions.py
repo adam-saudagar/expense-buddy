@@ -130,6 +130,11 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         accounts = await asyncio.to_thread(self.excel_service.get_accounts)
         categories = await asyncio.to_thread(self.excel_service.get_categories)
         account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+        recent_accounts = await asyncio.to_thread(
+            self.excel_service.get_recent_accounts,
+            limit=10,
+            transaction_type="Expense",
+        )
 
         if not categories or not accounts:
             await interaction.response.send_message(
@@ -147,6 +152,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             account_currencies=account_currencies,
             date_str=date_str,
             on_confirm_callback=self.handle_save_to_excel,
+            recent_accounts=recent_accounts,
         )
 
         embed = view.build_embed(status="pending")
@@ -189,6 +195,11 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         categories = await asyncio.to_thread(self.excel_service.get_income_categories)
         accounts = await asyncio.to_thread(self.excel_service.get_accounts)
         account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+        recent_accounts = await asyncio.to_thread(
+            self.excel_service.get_recent_accounts,
+            limit=10,
+            transaction_type="Income",
+        )
 
         if not categories or not accounts:
             await interaction.response.send_message(
@@ -206,6 +217,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             account_currencies=account_currencies,
             date_str=date_str,
             on_confirm_callback=self.handle_save_income_to_excel,
+            recent_accounts=recent_accounts,
         )
 
         embed = view.build_embed(status="pending")
@@ -257,6 +269,11 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         categories = await asyncio.to_thread(self.excel_service.get_transfer_categories)
         accounts = await asyncio.to_thread(self.excel_service.get_accounts)
         account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+        recent_accounts = await asyncio.to_thread(
+            self.excel_service.get_recent_accounts,
+            limit=10,
+            transaction_type="Transfer",
+        )
 
         if not categories or not accounts:
             await interaction.response.send_message(
@@ -275,6 +292,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             date_str=date_str,
             target_amount=target_amount,
             on_confirm_callback=self.handle_save_transfer_to_excel,
+            recent_accounts=recent_accounts,
         )
 
         embed = view.build_embed(status="pending")

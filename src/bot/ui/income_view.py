@@ -53,10 +53,18 @@ class IncomeCategorySelect(discord.ui.Select):
 
 
 class IncomeAccountSelect(discord.ui.Select):
-    def __init__(self, accounts: List[str], placeholder: str = "Select Destination Account (Deposit To)..."):
+    def __init__(
+        self,
+        accounts: List[str],
+        placeholder: str = "Select Destination Account (Deposit To)...",
+        account_currencies: Optional[Dict[str, str]] = None,
+    ):
         options = [
-            discord.SelectOption(label=acc, value=acc)
-            for cat in [None]
+            discord.SelectOption(
+                label=acc[:100],
+                value=acc,
+                description=f"Currency: {account_currencies.get(acc, 'EUR')}" if account_currencies else None,
+            )
             for acc in accounts[:25]
         ]
         super().__init__(
@@ -85,6 +93,7 @@ class IncomeView(discord.ui.View):
         date_str: Optional[str] = None,
         on_confirm_callback: Optional[Callable] = None,
         timeout: float = 300.0,
+        recent_accounts: Optional[List[str]] = None,
     ):
         super().__init__(timeout=timeout)
         self.author = author
@@ -93,6 +102,7 @@ class IncomeView(discord.ui.View):
         self.categories = categories
         self.accounts = accounts
         self.account_currencies = account_currencies or {}
+        self.recent_accounts: List[str] = recent_accounts or []
         self.on_confirm_callback = on_confirm_callback
 
         self.selected_date: str = date_str or datetime.now().strftime("%Y-%m-%d")
@@ -103,18 +113,60 @@ class IncomeView(discord.ui.View):
         # Category dropdown
         self.category_select = IncomeCategorySelect(categories)
 
-        # Destination Account dropdown(s) (handling > 25 accounts)
-        if len(accounts) <= 25:
-            self.account_select = IncomeAccountSelect(accounts, "Select Destination Account (Deposit To)...")
+        # Destination Account dropdown(s) based on recently used accounts
+        recent_set = {a.lower() for a in self.recent_accounts}
+        account_lookup = {acc.lower(): acc for acc in accounts}
+        valid_recents = [account_lookup[a.lower()] for a in self.recent_accounts if a.lower() in account_lookup]
+        rest_accounts = [acc for acc in accounts if acc.lower() not in recent_set]
+
+        # if there are both recent and rest accounts, create two dropdowns
+        if valid_recents and rest_accounts:
+            self.account_select = None
+            self.acc_select_1 = IncomeAccountSelect(
+                valid_recents,
+                placeholder="⚡ Recent Accounts (Deposit To)...",
+                account_currencies=self.account_currencies,
+            )
+            self.acc_select_2 = IncomeAccountSelect(
+                rest_accounts,
+                placeholder="📂 Other Accounts...",
+                account_currencies=self.account_currencies,
+            )
+        # if there are only recent accounts
+        elif valid_recents and not rest_accounts:
+            self.account_select = IncomeAccountSelect(
+                valid_recents,
+                placeholder="Select Destination Account (Deposit To)...",
+                account_currencies=self.account_currencies,
+            )
             self.acc_select_1 = None
             self.acc_select_2 = None
         else:
-            split_idx = (len(accounts) + 1) // 2
-            part1 = accounts[:split_idx]
-            part2 = accounts[split_idx:]
-            self.account_select = None
-            self.acc_select_1 = IncomeAccountSelect(part1, f"Select Account (1 - {len(part1)})...")
-            self.acc_select_2 = IncomeAccountSelect(part2, f"Select Account ({len(part1)+1} - {len(accounts)})...")
+            # if there are no recent accounts, just create a single dropdown
+            if len(accounts) <= 25:
+                self.account_select = IncomeAccountSelect(
+                    accounts,
+                    placeholder="Select Destination Account (Deposit To)...",
+                    account_currencies=self.account_currencies,
+                )
+                self.acc_select_1 = None
+                self.acc_select_2 = None
+            # if there are too many accounts (>25), split them into two dropdowns
+            else:
+                split_idx = (len(accounts) + 1) // 2
+                part1 = accounts[:split_idx]
+                part2 = accounts[split_idx:]
+                self.account_select = None
+                self.acc_select_1 = IncomeAccountSelect(
+                    part1,
+                    f"Select Account (1 - {len(part1)})...",
+                    account_currencies=self.account_currencies,
+                )
+                self.acc_select_2 = IncomeAccountSelect(
+                    part2,
+                    f"Select Account ({len(part1)+1} - {len(accounts)})...",
+                    account_currencies=self.account_currencies,
+                )
 
         # Buttons
         self.confirm_btn = discord.ui.Button(

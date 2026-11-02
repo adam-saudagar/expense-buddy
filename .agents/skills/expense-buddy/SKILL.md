@@ -141,7 +141,7 @@ The Excel sheet in OneDrive requires the following tables:
 - Use `parse_serial_date` and `excel_serial_to_date` in `src.core.utils`.
 
 ### 3. Discord UI Limits & Rules
-- **Dropdown Limits**: Discord allows a maximum of 25 options per `discord.ui.Select`. If accounts exceed 25, split them into two dropdowns (`acc_select_1` and `acc_select_2`).
+- **Dropdown Limits**: Discord allows a maximum of 25 options per `discord.ui.Select`. Account selection splits into two dropdowns: the first displays the top recently used accounts (`⚡ Recent Accounts...`), and the second displays the remaining accounts (`📂 Other Accounts...`).
 - **Action Row Limit**: Discord messages have a strict maximum limit of **5 component rows**.
   - Dropdowns and buttons are sequenced and dynamically rebuilt (`rebuild_items()`).
   - Chosen dropdowns are collapsed to conserve rows.

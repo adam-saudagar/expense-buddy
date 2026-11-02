@@ -24,9 +24,9 @@ class TestWebHelpers(unittest.TestCase):
 
     def test_filter_and_paginate_transactions(self):
         txs = [
-            {"description": "Coffee", "category": "Food", "date": "2026-11-01", "viewer_account": "Revolut", "display_account": "Revolut", "direction": "outgoing"},
-            {"description": "Salary", "category": "Income", "date": "2026-11-01", "viewer_account": "Commerzbank", "display_account": "Commerzbank", "direction": "incoming"},
-            {"description": "Lunch", "category": "Food", "date": "2026-11-02", "viewer_account": "Revolut", "display_account": "Revolut", "direction": "outgoing"},
+            {"description": "Coffee", "category": "Food", "date": "2026-11-01", "viewer_account": "Checking Account", "display_account": "Checking Account", "direction": "outgoing"},
+            {"description": "Salary", "category": "Income", "date": "2026-11-01", "viewer_account": "Savings Account", "display_account": "Savings Account", "direction": "incoming"},
+            {"description": "Lunch", "category": "Food", "date": "2026-11-02", "viewer_account": "Checking Account", "display_account": "Checking Account", "direction": "outgoing"},
         ]
 
         # Filter by query
@@ -35,7 +35,7 @@ class TestWebHelpers(unittest.TestCase):
         self.assertEqual(paginated[0]["description"], "Coffee")
 
         # Filter by account
-        paginated, total, pages, curr = filter_and_paginate_transactions(txs, account="Revolut")
+        paginated, total, pages, curr = filter_and_paginate_transactions(txs, account="Checking Account")
         self.assertEqual(total, 2)
 
         # Filter by direction

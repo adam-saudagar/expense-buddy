@@ -18,16 +18,18 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   ```bash
   .venv/bin/python3 -m unittest discover -s tests/unit
   ```
-- Before pushing changes to Graph API or Excel logic, verify against the live workbook:
+- Before pushing changes to Graph API or Excel logic, verify against the live workbook (using `PYTHONPATH=.`):
   ```bash
-  .venv/bin/python3 tests/integration/test_excel.py
-  .venv/bin/python3 tests/integration/test_account_types.py
+  PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
+  PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
   ```
+- **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into unit tests or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
 
 ## 🤖 Discord Bot Guidelines
 - Respect Discord's strict limits:
-  - Max 25 items per `discord.ui.Select`.
+  - Max 25 items per `discord.ui.Select`. Never instantiate a `discord.ui.Select` with 0 options (triggers Discord HTTP 400).
   - Max 5 action rows per message.
+- Account Selection: Split accounts into `⚡ Recent Accounts...` (top 10 recent, filtered by command type) and `📂 Other Accounts...` (remaining). If all accounts are recent, render a single dropdown.
 - Always use asynchronous wrappers (`asyncio.to_thread`) when invoking blocking Excel operations.
 
 ## 🌐 Web Portal Guidelines

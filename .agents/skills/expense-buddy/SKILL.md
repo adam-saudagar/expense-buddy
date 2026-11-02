@@ -90,11 +90,11 @@ Always run unit tests before and after making code changes:
 ### 3. Testing Live Excel & Account Classifications
 To verify Microsoft Graph connection, OneDrive workbook discovery, and table classifications:
 ```bash
-# Verify Microsoft Graph connection & tables
-.venv/bin/python3 tests/integration/test_excel.py
+# Verify Microsoft Graph connection & tables (always specify PYTHONPATH=.)
+PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
 
 # Verify live account classifications (Current, Receivable, Payable, Saving)
-.venv/bin/python3 tests/integration/test_account_types.py
+PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
 ```
 
 ### 4. Running the Discord Bot Locally
@@ -140,8 +140,14 @@ The Excel sheet in OneDrive requires the following tables:
 - When logging transactions (`src/services/excel_service.py`), older dates are inserted at their exact chronological row index rather than simply appended to the end of the table. This keeps calculated columns accurate.
 - Use `parse_serial_date` and `excel_serial_to_date` in `src.core.utils`.
 
-### 3. Discord UI Limits & Rules
-- **Dropdown Limits**: Discord allows a maximum of 25 options per `discord.ui.Select`. Account selection splits into two dropdowns: the first displays the top recently used accounts (`⚡ Recent Accounts...`), and the second displays the remaining accounts (`📂 Other Accounts...`).
+### 3. Discord UI Limits & Account Dropdowns
+- **Dual Dropdown Splitting**:
+  - **Dropdown 1 (`⚡ Recent Accounts...`)**: Displays the top 10 most recently used accounts, filtered by transaction type (`Expense` paid-from, `Income` deposit-to, `Transfer` source/dest).
+  - **Dropdown 2 (`📂 Other Accounts...`)**: Displays all remaining accounts not in Dropdown 1.
+- **Discord 400 Prevention (Empty Select Guard)**:
+  - Discord select menus **must have between 1 and 25 items**. Never instantiate or add a `discord.ui.Select` with an empty options list.
+  - If `rest_accounts` is empty (all accounts were recent), render only a single dropdown (`account_select`).
+  - If `recent_accounts` is empty (e.g. brand new sheet), fall back to a single dropdown if `len(accounts) <= 25`, or split evenly only if `> 25`.
 - **Action Row Limit**: Discord messages have a strict maximum limit of **5 component rows**.
   - Dropdowns and buttons are sequenced and dynamically rebuilt (`rebuild_items()`).
   - Chosen dropdowns are collapsed to conserve rows.
@@ -155,3 +161,15 @@ The Excel sheet in OneDrive requires the following tables:
 - **Admin**:
   - Sees all accounts across the entire workbook.
   - Standard balance directions apply (Receivables are assets, Payables are liabilities).
+
+### 5. In-Memory Caching & Table Invalidation
+- `ExcelService._table_rows_cache` caches raw table rows with a 30-second TTL to keep interactions fast.
+- Writing any transaction (`add_expense_transaction`, etc.) must invalidate `self._table_rows_cache.pop("Transactions", None)`.
+- Invoking `/sync` (`refresh_cache()`) must clear `self._table_rows_cache.clear()` to force fresh workbook reads.
+
+### 6. Mock Data & Privacy Rules for Tests
+- **Never use real personal data**: Never hardcode real bank names, personal IOU names, usernames, or live account names from the user's Excel sheet into unit tests, documentation, or code examples.
+- **Use synthetic fixtures**: Always use generic placeholder names in tests and examples:
+  - Accounts: `"Bank Alpha"`, `"Bank Beta"`, `"Savings Account"`, `"Credit Card"`, `"Cash Wallet"`, `"Personal Loan"`
+  - Users: `"alice"`, `"bob"`, `"viewer1"`
+  - Categories: `"Groceries"`, `"Utilities"`, `"Salary"`

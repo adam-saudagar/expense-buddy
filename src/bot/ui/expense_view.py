@@ -1,3 +1,5 @@
+from src.core.formatting import format_currency_amount
+from typing import Dict
 from datetime import datetime
 from typing import Callable, List, Optional
 import discord
@@ -78,6 +80,7 @@ class ExpenseView(discord.ui.View):
         amount: float,
         categories: List[str],
         accounts: List[str],
+        account_currencies: Optional[Dict[str, str]] = None,
         date_str: Optional[str] = None,
         on_confirm_callback: Optional[Callable] = None,
         timeout: float = 300.0,
@@ -88,6 +91,7 @@ class ExpenseView(discord.ui.View):
         self.amount = amount
         self.categories = categories
         self.accounts = accounts
+        self.account_currencies: Dict[str, str] = account_currencies or {}
         self.on_confirm_callback = on_confirm_callback
 
         self.selected_date: str = date_str or datetime.now().strftime("%Y-%m-%d")
@@ -144,6 +148,11 @@ class ExpenseView(discord.ui.View):
         if self.selected_date == today_str:
             return "📅 Date: Today"
         return f"📅 Date: {self.selected_date}"
+
+    def get_account_currency(self, account_name: Optional[str]) -> str:
+        if not account_name:
+            return "EUR"
+        return self.account_currencies.get(account_name, "EUR")
 
     def rebuild_items(self):
         """
@@ -232,7 +241,7 @@ class ExpenseView(discord.ui.View):
             timestamp=datetime.now(),
         )
 
-        embed.add_field(name="Amount", value=f"${self.amount:,.2f}", inline=True)
+        embed.add_field(name="Amount", value=format_currency_amount(self.amount, self.get_account_currency(self.selected_account)), inline=True)
         embed.add_field(name="Description", value=self.description, inline=True)
         embed.add_field(name="Type", value="Expense", inline=True)
 

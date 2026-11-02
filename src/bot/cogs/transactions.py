@@ -127,8 +127,9 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 )
                 return
 
-        categories = await asyncio.to_thread(self.excel_service.get_categories)
         accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+        categories = await asyncio.to_thread(self.excel_service.get_categories)
+        account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
 
         if not categories or not accounts:
             await interaction.response.send_message(
@@ -143,6 +144,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             amount=amount,
             categories=categories,
             accounts=accounts,
+            account_currencies=account_currencies,
             date_str=date_str,
             on_confirm_callback=self.handle_save_to_excel,
         )
@@ -186,6 +188,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
 
         categories = await asyncio.to_thread(self.excel_service.get_income_categories)
         accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+        account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
 
         if not categories or not accounts:
             await interaction.response.send_message(
@@ -200,6 +203,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             amount=amount,
             categories=categories,
             accounts=accounts,
+            account_currencies=account_currencies,
             date_str=date_str,
             on_confirm_callback=self.handle_save_income_to_excel,
         )

@@ -52,7 +52,13 @@ expense-buddy/
 │   │       ├── income_view.py
 │   │       └── transfer_view.py
 │   └── web/                  # FastAPI & HTMX Web Viewer Portal
-│       ├── app.py            # FastAPI application & route endpoints
+│       ├── app.py            # FastAPI application factory & router inclusion
+│       ├── deps.py           # Shared service dependencies
+│       ├── helpers.py        # Currency totals & transaction filtering logic
+│       ├── templates.py      # Jinja2 template setup & custom filters
+│       ├── routes/           # Modular route handlers
+│       │   ├── auth.py       # Login & logout endpoints
+│       │   └── dashboard.py  # Dashboard view & HTMX partial endpoints
 │       └── templates/        # Jinja2 HTML templates & partials
 └── tests/                    # Unit and integration test suite
     ├── unit/                 # Fast unit tests (formatting, date parsing, path utils)

@@ -23,6 +23,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
   PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
   ```
+- Don't write tests unless specified to write.
 - **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into unit tests or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
 
 ## 🤖 Discord Bot Guidelines

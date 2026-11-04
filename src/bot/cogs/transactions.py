@@ -127,19 +127,27 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 )
                 return
 
-        accounts = await asyncio.to_thread(self.excel_service.get_accounts)
-        categories = await asyncio.to_thread(self.excel_service.get_categories)
-        account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
-        recent_accounts = await asyncio.to_thread(
-            self.excel_service.get_recent_accounts,
-            limit=10,
-            transaction_type="Expense",
-        )
+        await interaction.response.defer(ephemeral=False)
+
+        try:
+            accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+            categories = await asyncio.to_thread(self.excel_service.get_categories)
+            account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+            recent_accounts = await asyncio.to_thread(
+                self.excel_service.get_recent_accounts,
+                limit=10,
+                transaction_type="Expense",
+            )
+        except Exception as e:
+            logger.error("Failed to load Excel data for expense command: %s", e)
+            await interaction.edit_original_response(
+                content=f"⚠️ Failed to load categories or accounts from Excel: {e}. Please check bot logs or run `/sync`."
+            )
+            return
 
         if not categories or not accounts:
-            await interaction.response.send_message(
-                "⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
-                ephemeral=True,
+            await interaction.edit_original_response(
+                content="⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
             )
             return
 
@@ -156,7 +164,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         )
 
         embed = view.build_embed(status="pending")
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.edit_original_response(embed=embed, view=view)
 
     @app_commands.command(name="income", description="Log an income into Excel (supports custom date)")
     @app_commands.describe(
@@ -192,19 +200,27 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 )
                 return
 
-        categories = await asyncio.to_thread(self.excel_service.get_income_categories)
-        accounts = await asyncio.to_thread(self.excel_service.get_accounts)
-        account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
-        recent_accounts = await asyncio.to_thread(
-            self.excel_service.get_recent_accounts,
-            limit=10,
-            transaction_type="Income",
-        )
+        await interaction.response.defer(ephemeral=False)
+
+        try:
+            categories = await asyncio.to_thread(self.excel_service.get_income_categories)
+            accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+            account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+            recent_accounts = await asyncio.to_thread(
+                self.excel_service.get_recent_accounts,
+                limit=10,
+                transaction_type="Income",
+            )
+        except Exception as e:
+            logger.error("Failed to load Excel data for income command: %s", e)
+            await interaction.edit_original_response(
+                content=f"⚠️ Failed to load categories or accounts from Excel: {e}. Please check bot logs or run `/sync`."
+            )
+            return
 
         if not categories or not accounts:
-            await interaction.response.send_message(
-                "⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
-                ephemeral=True,
+            await interaction.edit_original_response(
+                content="⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
             )
             return
 
@@ -221,7 +237,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         )
 
         embed = view.build_embed(status="pending")
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.edit_original_response(embed=embed, view=view)
 
     @app_commands.command(
         name="transfer",
@@ -266,19 +282,27 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 )
                 return
 
-        categories = await asyncio.to_thread(self.excel_service.get_transfer_categories)
-        accounts = await asyncio.to_thread(self.excel_service.get_accounts)
-        account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
-        recent_accounts = await asyncio.to_thread(
-            self.excel_service.get_recent_accounts,
-            limit=10,
-            transaction_type="Transfer",
-        )
+        await interaction.response.defer(ephemeral=False)
+
+        try:
+            categories = await asyncio.to_thread(self.excel_service.get_transfer_categories)
+            accounts = await asyncio.to_thread(self.excel_service.get_accounts)
+            account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
+            recent_accounts = await asyncio.to_thread(
+                self.excel_service.get_recent_accounts,
+                limit=10,
+                transaction_type="Transfer",
+            )
+        except Exception as e:
+            logger.error("Failed to load Excel data for transfer command: %s", e)
+            await interaction.edit_original_response(
+                content=f"⚠️ Failed to load categories or accounts from Excel: {e}. Please check bot logs or run `/sync`."
+            )
+            return
 
         if not categories or not accounts:
-            await interaction.response.send_message(
-                "⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
-                ephemeral=True,
+            await interaction.edit_original_response(
+                content="⚠️ Could not load categories or accounts from Excel. Please check bot logs or run `/sync`.",
             )
             return
 
@@ -296,7 +320,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         )
 
         embed = view.build_embed(status="pending")
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.edit_original_response(embed=embed, view=view)
 
 
 async def setup(bot: commands.Bot):

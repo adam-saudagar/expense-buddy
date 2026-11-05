@@ -89,6 +89,9 @@ class TestRecentAccounts(unittest.TestCase):
             recent_accounts=recents,
         )
 
+        # Verify timeout is None (views stay active indefinitely)
+        self.assertIsNone(view.timeout)
+
         # There should be acc_select_1 (recents) and acc_select_2 (other accounts)
         self.assertIsNone(view.account_select)
         self.assertIsNotNone(view.acc_select_1)
@@ -118,6 +121,7 @@ class TestRecentAccounts(unittest.TestCase):
             recent_accounts=recents,
         )
 
+        self.assertIsNone(view.timeout)
         self.assertIsNone(view.account_select)
         self.assertIsNotNone(view.acc_select_1)
         self.assertIsNotNone(view.acc_select_2)
@@ -143,6 +147,8 @@ class TestRecentAccounts(unittest.TestCase):
             accounts=accounts,
             recent_accounts=recents,
         )
+
+        self.assertIsNone(view.timeout)
 
         # Initial rebuild_items has category and two From-account dropdowns
         select_items = [item for item in view.children if isinstance(item, discord.ui.Select)]

@@ -12,7 +12,7 @@ logger = logging.getLogger("expense-buddy.setup")
 
 class SetupLinkView(discord.ui.View):
     def __init__(self, login_url: str):
-        super().__init__(timeout=900)
+        super().__init__(timeout=None)
         self.add_item(discord.ui.Button(label="Open Microsoft Login", url=login_url, style=discord.ButtonStyle.link))
 
 

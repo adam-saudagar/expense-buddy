@@ -144,7 +144,7 @@ class TransferView(discord.ui.View):
         date_str: Optional[str] = None,
         target_amount: Optional[float] = None,
         on_confirm_callback: Optional[Callable] = None,
-        timeout: float = 300.0,
+        timeout: Optional[float] = None,
         recent_accounts: Optional[List[str]] = None,
     ):
         super().__init__(timeout=timeout)
@@ -618,3 +618,13 @@ class TransferView(discord.ui.View):
         embed = self.build_embed(status="cancelled")
         await interaction.response.edit_message(embed=embed, view=self)
         self.stop()
+
+    async def on_timeout(self) -> None:
+        for item in self.children:
+            if isinstance(item, (discord.ui.Select, discord.ui.Button)):
+                item.disabled = True
+        if hasattr(self, "message") and self.message:
+            try:
+                await self.message.edit(view=self)
+            except Exception:
+                pass

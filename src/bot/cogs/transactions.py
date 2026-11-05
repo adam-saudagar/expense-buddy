@@ -164,7 +164,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         )
 
         embed = view.build_embed(status="pending")
-        await interaction.edit_original_response(embed=embed, view=view)
+        view.message = await interaction.edit_original_response(embed=embed, view=view)
 
     @app_commands.command(name="income", description="Log an income into Excel (supports custom date)")
     @app_commands.describe(
@@ -237,7 +237,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         )
 
         embed = view.build_embed(status="pending")
-        await interaction.edit_original_response(embed=embed, view=view)
+        view.message = await interaction.edit_original_response(embed=embed, view=view)
 
     @app_commands.command(
         name="transfer",
@@ -320,7 +320,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         )
 
         embed = view.build_embed(status="pending")
-        await interaction.edit_original_response(embed=embed, view=view)
+        view.message = await interaction.edit_original_response(embed=embed, view=view)
 
 
 async def setup(bot: commands.Bot):

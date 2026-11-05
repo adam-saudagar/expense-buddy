@@ -1,0 +1,73 @@
+<div class="bg-slate-900/80 backdrop-blur-xl border border-indigo-500/30 rounded-2xl p-5 shadow-2xl transition-all duration-300 animate-fadeIn">
+    <!-- Header with Close Action -->
+    <div class="flex items-center justify-between pb-4 border-b border-slate-800">
+        <div>
+            <div class="flex items-center gap-2">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                    Drill-Down
+                </span>
+                <h3 class="text-base font-bold text-white tracking-tight">{{ title }}</h3>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">{{ subtitle }}</p>
+        </div>
+        <button 
+            type="button"
+            onclick="document.getElementById('drilldown-container').innerHTML = ''; document.getElementById('drilldown-container').classList.add('hidden');"
+            class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors"
+            title="Close drill-down"
+        >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </button>
+    </div>
+
+    <!-- Transactions List / Table -->
+    {% if transactions %}
+    <div class="overflow-x-auto mt-4 max-h-96 overflow-y-auto">
+        <table class="w-full text-left text-xs border-collapse">
+            <thead class="sticky top-0 bg-slate-900/95 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
+                <tr>
+                    <th class="py-2.5 px-3">Date</th>
+                    <th class="py-2.5 px-3">Description</th>
+                    <th class="py-2.5 px-3">Account Flow</th>
+                    <th class="py-2.5 px-3">Type</th>
+                    <th class="py-2.5 px-3 text-right">Original</th>
+                    <th class="py-2.5 px-3 text-right">EUR (€)</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/60 text-slate-300">
+                {% for tx in transactions %}
+                <tr class="hover:bg-slate-800/40 transition-colors">
+                    <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">{{ tx.date }}</td>
+                    <td class="py-2.5 px-3">
+                        <div class="font-medium text-white truncate max-w-xs">{{ tx.description }}</div>
+                        <div class="text-[10px] text-slate-500">{{ tx.category }}</div>
+                    </td>
+                    <td class="py-2.5 px-3 text-slate-400 truncate max-w-[160px]">{{ tx.display_account }}</td>
+                    <td class="py-2.5 px-3">
+                        {% if tx.type|lower == 'expense' %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">Expense</span>
+                        {% elif tx.type|lower == 'income' %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Income</span>
+                        {% else %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Transfer</span>
+                        {% endif %}
+                    </td>
+                    <td class="py-2.5 px-3 text-right font-mono font-medium">
+                        {{ tx.currency }} {{ "%.2f"|format(tx.amount) }}
+                    </td>
+                    <td class="py-2.5 px-3 text-right font-mono font-bold text-white whitespace-nowrap">
+                        €{{ "%.2f"|format(tx.amount_eur) }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="py-8 text-center text-slate-500 text-xs">
+        No transactions found matching this selection.
+    </div>
+    {% endif %}
+</div>

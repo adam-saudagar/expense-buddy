@@ -41,6 +41,7 @@ class ExcelService:
         self._account_currencies_cache: Optional[Dict[str, str]] = None
         self._columns_cache: Dict[str, List[str]] = {}
         self._account_types_cache: Optional[Dict[str, str]] = None
+        self._exchange_rates_cache: Optional[Dict[str, float]] = None
         self._table_rows_cache: Dict[str, Tuple[float, List[List[Any]]]] = {}
 
     # Delegate authentication methods to MsalAuthManager
@@ -176,6 +177,33 @@ class ExcelService:
         except Exception as e:
             logger.error("Failed to fetch account currencies: %s", e)
             return self._account_currencies_cache or {}
+
+    def get_exchange_rates(self, force_refresh: bool = False) -> Dict[str, float]:
+        """
+        Retrieves exchange rates from the Currency table.
+        Rates are relative to base currency EUR (EUR = 1.0).
+        To convert an amount in currency C to EUR: amount / rate.
+        """
+        if not force_refresh and self._exchange_rates_cache is not None:
+            return self._exchange_rates_cache
+
+        rates = {"EUR": 1.0}
+        try:
+            rows = self.get_table_rows("Currency", force_refresh=force_refresh)
+            for row in rows:
+                if row and len(row) >= 2 and str(row[0]).strip():
+                    curr = str(row[0]).strip().upper()
+                    try:
+                        rate = float(row[1]) if row[1] else 1.0
+                        if rate > 0:
+                            rates[curr] = rate
+                    except (ValueError, TypeError):
+                        pass
+            self._exchange_rates_cache = rates
+            return rates
+        except Exception as e:
+            logger.error("Failed to fetch Currency exchange rates: %s", e)
+            return self._exchange_rates_cache or rates
 
     def get_recent_accounts(
         self,
@@ -381,6 +409,7 @@ class ExcelService:
                 account_currency_map[acc_name] = curr
 
         account_types = self.get_account_types(force_refresh=force_refresh)
+        exchange_rates = self.get_exchange_rates(force_refresh=force_refresh)
 
         try:
             rows = self.get_table_rows("Transactions", force_refresh=force_refresh)
@@ -445,11 +474,26 @@ class ExcelService:
                         display_account = f"{from_acc} ➔ {to_acc}" if to_acc and to_acc != "-" else from_acc
 
                 desc = str(r[1]).strip() if r[1] else (str(r[3]).strip() if len(r) > 3 and r[3] else "Transaction")
+                tx_type = str(r[2]).strip() if r[2] else "Expense"
+
+                # Calculate normalized amount in EUR
+                # Excel column index 17 ('Expense in EUR2') can be used for expenses if populated
+                raw_eur = r[17] if len(r) > 17 else None
+                if tx_type.lower() == "expense" and isinstance(raw_eur, (int, float)) and raw_eur > 0:
+                    amount_eur = float(raw_eur)
+                else:
+                    curr_rate = exchange_rates.get(tx_currency.upper(), 1.0)
+                    amount_eur = display_amount / curr_rate if curr_rate > 0 else display_amount
+
+                budget_left = float(r[11]) if len(r) > 11 and isinstance(r[11], (int, float)) else None
+                budget_allowance = float(r[18]) if len(r) > 18 and isinstance(r[18], (int, float)) else None
+                serial_date = int(s) if isinstance(s, (int, float)) else None
 
                 matched.append({
                     "date": date_str,
+                    "serial_date": serial_date,
                     "description": desc,
-                    "type": str(r[2]).strip() if r[2] else "Expense",
+                    "type": tx_type,
                     "category": str(r[3]).strip() if r[3] else "General",
                     "from_account": from_acc if (is_admin or is_from) else "—",
                     "to_account": to_acc if (is_admin or is_to) else "—",
@@ -457,7 +501,10 @@ class ExcelService:
                     "viewer_account": viewer_account,
                     "amount": display_amount,
                     "currency": tx_currency,
+                    "amount_eur": round(amount_eur, 2),
                     "direction": direction,
+                    "budget_left": budget_left,
+                    "budget_allowance": budget_allowance,
                 })
 
             matched.reverse()
@@ -474,6 +521,7 @@ class ExcelService:
         self.get_transfer_categories(force_refresh=True)
         self.get_accounts(force_refresh=True)
         self.get_account_currencies(force_refresh=True)
+        self.get_exchange_rates(force_refresh=True)
 
     def _insert_transaction_row(
         self,

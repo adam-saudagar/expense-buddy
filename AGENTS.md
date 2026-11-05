@@ -12,6 +12,14 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - `data/`: Local storage for token caches and logs (git-ignored).
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
 - All intra-project imports must use absolute package imports (e.g. `from src.core import config`).
+- For features, always first create a .md file to plan with the following information.
+  - List of features which will be implemented with detailed explaination.
+  - What modules and files will be created/changed.
+  - The purpose of each module and file.
+  - How the data will flow between them.
+  - Divide the implementation in multiple steps, and provide detailed plan for each step.
+  - Don't start the implementation until an approval is given.
+- When fixing a bug, always first explain what is the cause of the bug, which part of the code effects and propose multiple solutions for it, make the changes only after a solution has been approved.
 
 ## 🧪 Testing & Validation
 - Run unit tests after modifying formatting, date parsing, or web helpers:

@@ -1,0 +1,777 @@
+{% extends "base.html" %}
+
+{% block title %}Financial Analytics | Expense Buddy{% endblock %}
+
+{% block head %}
+<!-- Chart.js 4 UMD -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<style>
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fadeIn {
+        animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="min-h-screen flex flex-col bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950/20 via-slate-950 to-slate-950">
+    <!-- Navbar with View Switcher -->
+    <header class="border-b border-slate-800 bg-slate-900/60 backdrop-blur-xl sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <span class="text-sm font-bold text-white tracking-tight">Expense Buddy</span>
+                        <span class="text-xs text-indigo-400 ml-1.5 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 font-medium">Admin Suite</span>
+                    </div>
+                </div>
+
+                <!-- Navigation Switcher Tabs -->
+                <nav class="hidden md:flex items-center gap-1 bg-slate-900/80 border border-slate-800 p-1 rounded-xl">
+                    <a 
+                        href="/" 
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all flex items-center gap-1.5"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 4h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <span>Accounts & Ledger</span>
+                    </a>
+                    <a 
+                        href="/analytics" 
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm flex items-center gap-1.5"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                        <span>Financial Analytics</span>
+                    </a>
+                </nav>
+            </div>
+
+            <!-- User Status & Logout -->
+            <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2 text-sm text-slate-300 bg-slate-800/60 border border-slate-700/60 px-3 py-1.5 rounded-xl">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="font-medium capitalize">{{ viewer }}</span>
+                </div>
+                <form action="/logout" method="post" class="inline">
+                    <button 
+                        type="submit" 
+                        class="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-all shadow-sm flex items-center gap-1.5"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                        </svg>
+                        <span>Sign Out</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-8">
+        <!-- Title & Currency Normalization Badge -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+                    <span>Executive Financial Analytics</span>
+                </h1>
+                <p class="text-sm text-slate-400 mt-1">
+                    Normalized portfolio view in <span class="text-indigo-400 font-semibold">EUR (€)</span> with burn forecasting, cashflow trends, and category drill-downs.
+                </p>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 self-start sm:self-auto">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span>Live Exchange Normalized</span>
+            </div>
+        </div>
+
+        <!-- 1. KPI CARDS ROW -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Card 1: Remaining Budget -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-xl relative overflow-hidden group hover:border-slate-700 transition-all shadow-lg">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span>Remaining Budget</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold 
+                        {% if budget_overview.status == 'safe' %}bg-emerald-500/10 text-emerald-400 border border-emerald-500/20
+                        {% elif budget_overview.status == 'warning' %}bg-amber-500/10 text-amber-400 border border-amber-500/20
+                        {% else %}bg-rose-500/10 text-rose-400 border border-rose-500/20{% endif %}">
+                        {{ budget_overview.status_label }}
+                    </span>
+                </div>
+                <div class="mt-3 text-2xl font-extrabold text-white tracking-tight">
+                    €{{ "%.2f"|format(budget_overview.budget_left) }}
+                </div>
+                <div class="mt-2 text-xs text-slate-400 flex items-center justify-between">
+                    <span>Spent: €{{ "%.2f"|format(budget_overview.total_spent_eur) }}</span>
+                    <span>Limit: €{{ "%.2f"|format(budget_overview.budget_allowance) }}</span>
+                </div>
+                <!-- Progress Bar -->
+                <div class="mt-2 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                    {% set spend_pct = (budget_overview.total_spent_eur / budget_overview.budget_allowance * 100) if budget_overview.budget_allowance > 0 else 0 %}
+                    <div 
+                        class="h-full rounded-full {% if spend_pct > 100 %}bg-rose-500{% elif spend_pct > 80 %}bg-amber-500{% else %}bg-indigo-500{% endif %}" 
+                        style="width: {{ [spend_pct, 100]|min }}%;"
+                    ></div>
+                </div>
+            </div>
+
+            <!-- Card 2: Burn Pace & Projected Run-Rate -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-xl relative overflow-hidden group hover:border-slate-700 transition-all shadow-lg">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span>Daily Burn Pace</span>
+                    <span class="text-slate-400 text-[11px] font-mono">{{ budget_overview.days_left }} days left</span>
+                </div>
+                <div class="mt-3 text-2xl font-extrabold text-white tracking-tight">
+                    €{{ "%.2f"|format(budget_overview.daily_burn_pace) }} <span class="text-xs font-normal text-slate-400">/ day</span>
+                </div>
+                <div class="mt-2 text-xs text-slate-400 flex items-center justify-between">
+                    <span>Target: €{{ "%.2f"|format(budget_overview.daily_allowable_pace) }}/d</span>
+                    <span class="{% if budget_overview.projected_surplus_deficit >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %} font-medium">
+                        {{ "+" if budget_overview.projected_surplus_deficit >= 0 else "" }}€{{ "%.2f"|format(budget_overview.projected_surplus_deficit) }} proj.
+                    </span>
+                </div>
+                <div class="mt-2 text-[11px] text-slate-500 truncate">
+                    Month-end est: €{{ "%.2f"|format(budget_overview.projected_month_end_spend) }}
+                </div>
+            </div>
+
+            <!-- Card 3: Current Net Worth -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-xl relative overflow-hidden group hover:border-slate-700 transition-all shadow-lg">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span>Net Worth (EUR)</span>
+                    <span class="text-emerald-400 text-[11px] font-semibold">
+                        {{ "+" if net_worth_data.change_abs >= 0 else "" }}€{{ "%.2f"|format(net_worth_data.change_abs) }}
+                    </span>
+                </div>
+                <div class="mt-3 text-2xl font-extrabold text-white tracking-tight">
+                    €{{ "%.2f"|format(net_worth_data.current_net_worth) }}
+                </div>
+                <div class="mt-2 text-xs text-slate-400 flex items-center justify-between">
+                    <span>Assets: €{{ "%.2f"|format(net_worth_data.current_assets) }}</span>
+                    <span>Liabilities: €{{ "%.2f"|format(net_worth_data.current_liabilities) }}</span>
+                </div>
+                <div class="mt-2 text-[11px] text-slate-500">
+                    Total growth: {{ net_worth_data.change_pct }}%
+                </div>
+            </div>
+
+            <!-- Card 4: Savings Velocity -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-xl relative overflow-hidden group hover:border-slate-700 transition-all shadow-lg">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-400">
+                    <span>Monthly Savings Rate</span>
+                    <span class="text-indigo-400 text-[11px] font-semibold">Recent Velocity</span>
+                </div>
+                {% set latest_rate = cashflow_data.savings_rate[-1] if cashflow_data.savings_rate else 0.0 %}
+                {% set latest_net = cashflow_data.net[-1] if cashflow_data.net else 0.0 %}
+                <div class="mt-3 text-2xl font-extrabold text-white tracking-tight">
+                    {{ latest_rate }}%
+                </div>
+                <div class="mt-2 text-xs text-slate-400 flex items-center justify-between">
+                    <span>Net cash flow:</span>
+                    <span class="font-bold {% if latest_net >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">
+                        {{ "+" if latest_net >= 0 else "" }}€{{ "%.2f"|format(latest_net) }}
+                    </span>
+                </div>
+                <div class="mt-2 text-[11px] text-slate-500 truncate">
+                    Across 12-month period
+                </div>
+            </div>
+        </div>
+
+        <!-- DRILL-DOWN CONTAINER TARGET (Rendered on click) -->
+        <div id="drilldown-container" class="hidden"></div>
+
+        <!-- 2. EXPENSE CATEGORIES BREAKDOWN & DRILL-DOWN SECTION -->
+        <section class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-6">
+            <!-- Header & Filter Toolbar -->
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-800/60">
+                <div>
+                    <h2 class="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                        <span>Expense Category Distribution</span>
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Click on any chart segment or category row below to drill into specific contributing transactions.
+                    </p>
+                </div>
+
+                <!-- Range Presets & Month Pills -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Standard Range Pills -->
+                    <div class="flex items-center bg-slate-800/60 border border-slate-700/60 p-0.5 rounded-xl">
+                        <button type="button" onclick="changeRange('this_month')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'this_month' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                            This Month
+                        </button>
+                        <button type="button" onclick="changeRange('last_month')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'last_month' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                            Last Month
+                        </button>
+                        <button type="button" onclick="changeRange('3m')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == '3m' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                            3 Months
+                        </button>
+                        <button type="button" onclick="changeRange('ytd')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'ytd' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                            YTD
+                        </button>
+                        <button type="button" onclick="changeRange('all')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'all' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                            All Time
+                        </button>
+                    </div>
+
+                    <!-- Month Dropdown Selector -->
+                    {% if recent_months %}
+                    <select 
+                        id="month-select" 
+                        onchange="if(this.value) changeRange(this.value);"
+                        class="bg-slate-800/80 border border-slate-700 text-slate-200 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
+                    >
+                        <option value="">Month...</option>
+                        {% for ym in recent_months %}
+                        <option value="{{ ym }}" {% if selected_range == ym %}selected{% endif %}>{{ ym }}</option>
+                        {% endfor %}
+                    </select>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Chart + Table Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <!-- Donut Chart Canvas -->
+                <div class="lg:col-span-5 flex flex-col items-center justify-center p-2 relative">
+                    <div class="w-64 h-64 sm:w-72 sm:h-72 relative">
+                        <canvas id="categoryDonutChart"></canvas>
+                        <!-- Center Metric -->
+                        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                            <span class="text-xs text-slate-400 font-medium uppercase tracking-wider">Total</span>
+                            <span id="donut-total" class="text-xl font-bold text-white tracking-tight">€{{ "%.2f"|format(category_breakdown.total_eur) }}</span>
+                        </div>
+                    </div>
+                    <span class="text-[11px] text-slate-500 mt-3 flex items-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122" />
+                        </svg>
+                        Click any slice to reveal transactions
+                    </span>
+                </div>
+
+                <!-- Categories Breakdown List Table -->
+                <div class="lg:col-span-7">
+                    <div id="category-list-container" class="space-y-2 max-h-80 overflow-y-auto pr-2">
+                        {% for cat in category_breakdown.categories %}
+                        <button 
+                            type="button" 
+                            onclick="loadCategoryDrilldown('{{ cat.name }}')"
+                            class="w-full text-left p-3 rounded-xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all flex items-center justify-between group"
+                        >
+                            <div class="flex-1 pr-4">
+                                <div class="flex items-center justify-between text-xs font-semibold text-slate-200 group-hover:text-white">
+                                    <span>{{ cat.name }}</span>
+                                    <span class="font-mono">€{{ "%.2f"|format(cat.amount) }} <span class="text-slate-400 font-normal">({{ cat.pct }}%)</span></span>
+                                </div>
+                                <div class="mt-1.5 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                                    <div class="bg-indigo-500 h-full rounded-full" style="width: {{ cat.pct }}%;"></div>
+                                </div>
+                            </div>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. NET WORTH OVER TIME TIMELINE SECTION -->
+        <section class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2">
+                <div>
+                    <h2 class="text-lg font-bold text-white tracking-tight">Net Worth Evolution Timeline</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Interactive portfolio curve in EUR. Click any point or date node to inspect transactions for that date.
+                    </p>
+                </div>
+                <div class="flex items-center gap-3 text-xs text-slate-400 font-medium">
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>Net Worth</span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Assets</span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Liabilities</span>
+                </div>
+            </div>
+
+            <!-- Canvas wrapper -->
+            <div class="w-full h-80 relative">
+                <canvas id="netWorthTimelineChart"></canvas>
+            </div>
+        </section>
+
+        <!-- 4. MONTHLY CASH FLOW & SAVINGS RATE SECTION -->
+        <section class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2">
+                <div>
+                    <h2 class="text-lg font-bold text-white tracking-tight">Monthly Cash Flow & Savings Velocity</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Total Income vs Expenses (Bars) and resulting Net Savings Rate % (Line).
+                    </p>
+                </div>
+                <div class="flex items-center gap-3 text-xs text-slate-400 font-medium">
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Income</span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>Expense</span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>Savings Rate %</span>
+                </div>
+            </div>
+
+            <div class="w-full h-80 relative">
+                <canvas id="cashflowChart"></canvas>
+            </div>
+        </section>
+
+        <!-- 5. INSIGHTS ROW: MOM ANOMALIES & 50/30/20 ALLOCATION -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- MoM Category Anomaly & Variance Detection -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-bold text-white tracking-tight">Category Trend & Anomaly Flags</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Comparing {{ mom_anomalies.target_month }} vs {{ mom_anomalies.prev_month }} & 3-month baseline</p>
+                    </div>
+                </div>
+
+                {% if mom_anomalies.anomalies %}
+                <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-start gap-2.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                    <div>
+                        <span class="font-bold">Spending Anomaly Detected:</span>
+                        {% for a in mom_anomalies.anomalies %}
+                        <span class="font-medium underline ml-1 cursor-pointer" onclick="loadCategoryDrilldown('{{ a.category }}')">{{ a.category }}</span> ({{ a.anomaly_reason }}){% if not loop.last %}, {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    <div class="text-[11px] font-bold uppercase text-slate-400 tracking-wider">Top Rising Spends</div>
+                    {% for r in mom_anomalies.rising %}
+                    <div class="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800/80 flex items-center justify-between text-xs cursor-pointer hover:bg-slate-800/70 transition-all" onclick="loadCategoryDrilldown('{{ r.category }}')">
+                        <div class="flex items-center gap-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                            <span class="font-semibold text-slate-200">{{ r.category }}</span>
+                        </div>
+                        <div class="font-mono text-right">
+                            <span class="text-rose-400 font-bold">+€{{ "%.2f"|format(r.diff_abs) }}</span>
+                            <span class="text-slate-500 text-[10px] ml-1">(+{{ r.diff_pct }}%)</span>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="text-xs text-slate-500 py-2">No rising categories recorded this month.</div>
+                    {% endfor %}
+
+                    <div class="text-[11px] font-bold uppercase text-slate-400 tracking-wider pt-2">Top Declining Spends</div>
+                    {% for d in mom_anomalies.declining %}
+                    <div class="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800/80 flex items-center justify-between text-xs cursor-pointer hover:bg-slate-800/70 transition-all" onclick="loadCategoryDrilldown('{{ d.category }}')">
+                        <div class="flex items-center gap-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            <span class="font-semibold text-slate-200">{{ d.category }}</span>
+                        </div>
+                        <div class="font-mono text-right">
+                            <span class="text-emerald-400 font-bold">-€{{ "%.2f"|format(d.diff_abs|abs) }}</span>
+                            <span class="text-slate-500 text-[10px] ml-1">({{ d.diff_pct }}%)</span>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="text-xs text-slate-500 py-2">No declining categories recorded.</div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- 50/30/20 Needs vs Wants Split -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-5">
+                <div>
+                    <h3 class="text-base font-bold text-white tracking-tight">50 / 30 / 20 Budget Framework</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Essential Needs (50%) vs Discretionary Wants (30%) vs Savings (20%)</p>
+                </div>
+
+                <!-- Horizontal Segmented Progress Bar -->
+                <div class="space-y-1.5">
+                    <div class="w-full bg-slate-800 rounded-xl h-4 overflow-hidden flex">
+                        <div class="bg-indigo-500 h-full transition-all duration-500" style="width: {{ split_50_30_20.needs_pct }}%;" title="Needs: {{ split_50_30_20.needs_pct }}%"></div>
+                        <div class="bg-amber-500 h-full transition-all duration-500" style="width: {{ split_50_30_20.wants_pct }}%;" title="Wants: {{ split_50_30_20.wants_pct }}%"></div>
+                        <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ split_50_30_20.savings_pct }}%;" title="Savings: {{ split_50_30_20.savings_pct }}%"></div>
+                    </div>
+                </div>
+
+                <!-- Stat Cards Grid -->
+                <div class="grid grid-cols-3 gap-3 pt-2">
+                    <!-- Needs -->
+                    <div class="p-3.5 rounded-2xl bg-slate-800/50 border border-slate-800 text-center">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-400">Needs (50%)</span>
+                        <div class="text-base font-bold text-white mt-1">€{{ "%.2f"|format(split_50_30_20.needs_eur) }}</div>
+                        <div class="text-xs text-slate-400 mt-0.5">{{ split_50_30_20.needs_pct }}% of total</div>
+                    </div>
+
+                    <!-- Wants -->
+                    <div class="p-3.5 rounded-2xl bg-slate-800/50 border border-slate-800 text-center">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Wants (30%)</span>
+                        <div class="text-base font-bold text-white mt-1">€{{ "%.2f"|format(split_50_30_20.wants_eur) }}</div>
+                        <div class="text-xs text-slate-400 mt-0.5">{{ split_50_30_20.wants_pct }}% of total</div>
+                    </div>
+
+                    <!-- Savings -->
+                    <div class="p-3.5 rounded-2xl bg-slate-800/50 border border-slate-800 text-center">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Savings (20%)</span>
+                        <div class="text-base font-bold text-white mt-1">€{{ "%.2f"|format(split_50_30_20.savings_eur) }}</div>
+                        <div class="text-xs text-slate-400 mt-0.5">{{ split_50_30_20.savings_pct }}% of total</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<!-- CLIENT JAVASCRIPT & CHART INITIALIZATION -->
+<script>
+    // Palettes & Chart Themes
+    const COLOR_PALETTE = [
+        '#6366f1', '#ec4899', '#10b981', '#f59e0b', '#3b82f6', 
+        '#8b5cf6', '#14b8a6', '#f43f5e', '#84cc16', '#06b6d4',
+        '#a855f7', '#eab308', '#64748b'
+    ];
+
+    let currentSelectedRange = "{{ selected_range }}";
+    let donutChartInstance = null;
+    let netWorthChartInstance = null;
+    let cashflowChartInstance = null;
+
+    // 1. Initialize Donut Chart
+    function initDonutChart(labels, data) {
+        const ctx = document.getElementById('categoryDonutChart').getContext('2d');
+        if (donutChartInstance) {
+            donutChartInstance.destroy();
+        }
+
+        donutChartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: data,
+                    backgroundColor: COLOR_PALETTE.slice(0, labels.length),
+                    borderColor: '#0f172a',
+                    borderWidth: 2,
+                    hoverOffset: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '72%',
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                        titleColor: '#fff',
+                        bodyColor: '#cbd5e1',
+                        borderColor: 'rgba(99, 102, 241, 0.4)',
+                        borderWidth: 1,
+                        padding: 10,
+                        callbacks: {
+                            label: function(context) {
+                                const val = context.raw || 0;
+                                return ' €' + val.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                            }
+                        }
+                    }
+                },
+                onClick: function(evt, elements) {
+                    if (elements && elements.length > 0) {
+                        const idx = elements[0].index;
+                        const categoryName = donutChartInstance.data.labels[idx];
+                        loadCategoryDrilldown(categoryName);
+                    }
+                }
+            }
+        });
+    }
+
+    // 2. Initialize Net Worth Timeline Chart
+    function initNetWorthChart(dates, netWorth, assets, liabilities) {
+        const ctx = document.getElementById('netWorthTimelineChart').getContext('2d');
+        if (netWorthChartInstance) {
+            netWorthChartInstance.destroy();
+        }
+
+        const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+        gradient.addColorStop(0, 'rgba(99, 102, 241, 0.35)');
+        gradient.addColorStop(1, 'rgba(99, 102, 241, 0.0)');
+
+        netWorthChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: dates,
+                datasets: [
+                    {
+                        label: 'Net Worth',
+                        data: netWorth,
+                        borderColor: '#818cf8',
+                        backgroundColor: gradient,
+                        borderWidth: 2.5,
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: dates.length > 50 ? 0 : 3,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: '#818cf8',
+                    },
+                    {
+                        label: 'Assets',
+                        data: assets,
+                        borderColor: 'rgba(16, 185, 129, 0.6)',
+                        borderWidth: 1.5,
+                        borderDash: [4, 4],
+                        fill: false,
+                        tension: 0.2,
+                        pointRadius: 0
+                    },
+                    {
+                        label: 'Liabilities',
+                        data: liabilities,
+                        borderColor: 'rgba(244, 63, 94, 0.6)',
+                        borderWidth: 1.5,
+                        borderDash: [4, 4],
+                        fill: false,
+                        tension: 0.2,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                        ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 10 }
+                    },
+                    y: {
+                        grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                        ticks: {
+                            color: '#94a3b8',
+                            font: { size: 10 },
+                            callback: function(val) { return '€' + (val >= 1000 ? (val/1000).toFixed(0) + 'k' : val); }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                        titleColor: '#fff',
+                        borderColor: 'rgba(99, 102, 241, 0.4)',
+                        borderWidth: 1,
+                        padding: 10,
+                        callbacks: {
+                            label: function(ctx) {
+                                return ctx.dataset.label + ': €' + ctx.raw.toLocaleString('en-US', {minimumFractionDigits: 2});
+                            }
+                        }
+                    }
+                },
+                onClick: function(evt, elements) {
+                    if (elements && elements.length > 0) {
+                        const idx = elements[0].index;
+                        const dateStr = netWorthChartInstance.data.labels[idx];
+                        loadDateDrilldown(dateStr);
+                    }
+                }
+            }
+        });
+    }
+
+    // 3. Initialize Monthly Cash Flow Chart
+    function initCashflowChart(labels, income, expense, savingsRate) {
+        const ctx = document.getElementById('cashflowChart').getContext('2d');
+        if (cashflowChartInstance) {
+            cashflowChartInstance.destroy();
+        }
+
+        cashflowChartInstance = new Chart(ctx, {
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        type: 'bar',
+                        label: 'Income',
+                        data: income,
+                        backgroundColor: 'rgba(16, 185, 129, 0.75)',
+                        borderRadius: 6,
+                        yAxisID: 'y'
+                    },
+                    {
+                        type: 'bar',
+                        label: 'Expense',
+                        data: expense,
+                        backgroundColor: 'rgba(244, 63, 94, 0.75)',
+                        borderRadius: 6,
+                        yAxisID: 'y'
+                    },
+                    {
+                        type: 'line',
+                        label: 'Savings Rate %',
+                        data: savingsRate,
+                        borderColor: '#818cf8',
+                        backgroundColor: '#818cf8',
+                        borderWidth: 2,
+                        tension: 0.25,
+                        pointRadius: 4,
+                        yAxisID: 'y1'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                        ticks: { color: '#94a3b8', font: { size: 10 } }
+                    },
+                    y: {
+                        position: 'left',
+                        grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                        ticks: {
+                            color: '#94a3b8',
+                            font: { size: 10 },
+                            callback: function(val) { return '€' + (val >= 1000 ? (val/1000).toFixed(0) + 'k' : val); }
+                        }
+                    },
+                    y1: {
+                        position: 'right',
+                        grid: { display: false },
+                        ticks: {
+                            color: '#818cf8',
+                            font: { size: 10 },
+                            callback: function(val) { return val + '%'; }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                        borderColor: 'rgba(99, 102, 241, 0.4)',
+                        borderWidth: 1,
+                        padding: 10
+                    }
+                }
+            }
+        });
+    }
+
+    // 4. Drill-Down Action: Category
+    function loadCategoryDrilldown(categoryName) {
+        const container = document.getElementById('drilldown-container');
+        container.classList.remove('hidden');
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        
+        htmx.ajax('GET', `/analytics/partials/category-transactions?category=${encodeURIComponent(categoryName)}&range=${encodeURIComponent(currentSelectedRange)}`, {
+            target: '#drilldown-container',
+            swap: 'innerHTML'
+        });
+    }
+
+    // 5. Drill-Down Action: Date
+    function loadDateDrilldown(dateStr) {
+        const container = document.getElementById('drilldown-container');
+        container.classList.remove('hidden');
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+        htmx.ajax('GET', `/analytics/partials/date-transactions?date=${encodeURIComponent(dateStr)}`, {
+            target: '#drilldown-container',
+            swap: 'innerHTML'
+        });
+    }
+
+    // 6. Dynamic Range Switching via JSON API
+    async function changeRange(rangeKey) {
+        currentSelectedRange = rangeKey;
+
+        // Update button states
+        document.querySelectorAll('.range-btn').forEach(btn => {
+            btn.classList.remove('bg-indigo-600', 'text-white');
+            btn.classList.add('text-slate-400');
+        });
+
+        // Fetch updated breakdown
+        try {
+            const resp = await fetch(`/analytics/api/category-chart?range=${encodeURIComponent(rangeKey)}`);
+            const data = await resp.json();
+
+            // Re-render chart
+            initDonutChart(data.breakdown.labels, data.breakdown.data);
+            document.getElementById('donut-total').innerText = '€' + data.breakdown.total_eur.toFixed(2);
+
+            // Re-render category table rows
+            const listEl = document.getElementById('category-list-container');
+            let html = '';
+            data.breakdown.categories.forEach(cat => {
+                html += `
+                <button 
+                    type="button" 
+                    onclick="loadCategoryDrilldown('${cat.name}')"
+                    class="w-full text-left p-3 rounded-xl bg-slate-800/40 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition-all flex items-center justify-between group"
+                >
+                    <div class="flex-1 pr-4">
+                        <div class="flex items-center justify-between text-xs font-semibold text-slate-200 group-hover:text-white">
+                            <span>${cat.name}</span>
+                            <span class="font-mono">€${cat.amount.toFixed(2)} <span class="text-slate-400 font-normal">(${cat.pct}%)</span></span>
+                        </div>
+                        <div class="mt-1.5 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                            <div class="bg-indigo-500 h-full rounded-full" style="width: ${cat.pct}%;"></div>
+                        </div>
+                    </div>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                </button>`;
+            });
+            listEl.innerHTML = html || '<div class="text-xs text-slate-500 py-4 text-center">No expenses in this period.</div>';
+
+        } catch (err) {
+            console.error('Failed to update category chart:', err);
+        }
+    }
+
+    // Bootstrap Charts on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        const catLabels = {{ category_breakdown.labels | tojson }};
+        const catData = {{ category_breakdown.data | tojson }};
+        initDonutChart(catLabels, catData);
+
+        const nwDates = {{ net_worth_data.dates | tojson }};
+        const nwSeries = {{ net_worth_data.net_worth | tojson }};
+        const nwAssets = {{ net_worth_data.assets | tojson }};
+        const nwLiabilities = {{ net_worth_data.liabilities | tojson }};
+        initNetWorthChart(nwDates, nwSeries, nwAssets, nwLiabilities);
+
+        const cfLabels = {{ cashflow_data.labels | tojson }};
+        const cfIncome = {{ cashflow_data.income | tojson }};
+        const cfExpense = {{ cashflow_data.expense | tojson }};
+        const cfSavings = {{ cashflow_data.savings_rate | tojson }};
+        initCashflowChart(cfLabels, cfIncome, cfExpense, cfSavings);
+    });
+</script>
+{% endblock %}

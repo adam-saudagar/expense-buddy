@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
 from src.core import config
-from src.web.routes import auth_router, dashboard_router
+from src.web.routes import analytics_router, auth_router, dashboard_router
 
 
 def create_app() -> FastAPI:
@@ -19,6 +19,7 @@ def create_app() -> FastAPI:
     # Register feature routers
     application.include_router(auth_router)
     application.include_router(dashboard_router)
+    application.include_router(analytics_router)
 
     return application
 

@@ -299,9 +299,7 @@ def compute_net_worth_series(
         key=lambda tx: (tx.get("serial_date") or 0, tx.get("date", ""))
     )
 
-    # Work backwards from current balances to find historical balances per transaction date
-    # Or work forwards from initial balances.
-    # We use initial balances to work forward:
+    # Replay chronologically from initial balances
     running_balances = {
         a["name"].strip().lower(): float(a.get("initial", 0.0) or 0.0)
         for a in accounts
@@ -318,6 +316,7 @@ def compute_net_worth_series(
         to_acc = tx.get("to_account", "").strip().lower()
         tx_type = tx.get("type", "").lower()
         amount = float(tx.get("amount", 0.0) or 0.0)
+        target_amount = float(tx.get("target_amount") or amount)
 
         if tx_type == "expense":
             if from_acc in running_balances:
@@ -329,7 +328,7 @@ def compute_net_worth_series(
             if from_acc in running_balances:
                 running_balances[from_acc] -= amount
             if to_acc in running_balances:
-                running_balances[to_acc] += amount
+                running_balances[to_acc] += target_amount
 
         net_val, assets_val, liab_val = calculate_total_net(running_balances)
         daily_points[d] = (net_val, assets_val, liab_val)

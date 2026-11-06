@@ -500,6 +500,7 @@ class ExcelService:
                     "display_account": display_account,
                     "viewer_account": viewer_account,
                     "amount": display_amount,
+                    "target_amount": target_amount,
                     "currency": tx_currency,
                     "amount_eur": round(amount_eur, 2),
                     "direction": direction,

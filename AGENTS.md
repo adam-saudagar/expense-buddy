@@ -19,6 +19,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - How the data will flow between them.
   - Divide the implementation in multiple steps, and provide detailed plan for each step.
   - Don't start the implementation until an approval is given.
+  - ONLY implement in steps and wait until the previous step is verified before moving to next steps.
 - When fixing a bug, always first explain what is the cause of the bug, which part of the code effects and propose multiple solutions for it, make the changes only after a solution has been approved.
 
 ## 🧪 Testing & Validation

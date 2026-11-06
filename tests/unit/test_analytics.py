@@ -74,6 +74,11 @@ class TestAnalyticsService(unittest.TestCase):
         self.assertEqual(overview["daily_allowable_pace"], 35.0)  # 700 / 20
         self.assertEqual(overview["status"], "safe")
 
+        # Also test descending order (newest first, as returned by get_viewer_transactions)
+        txs_desc = list(reversed(txs))
+        overview_desc = compute_budget_overview(txs_desc, current_date_str="2026-11-10")
+        self.assertEqual(overview_desc["budget_left"], 700.0)
+
     def test_compute_net_worth_series(self):
         accounts = [
             {"name": "Bank Alpha", "currency": "EUR", "initial": 1000.0, "current_balance": 1500.0, "account_type": "current"},

@@ -148,8 +148,13 @@ def compute_budget_overview(
         if allowance and isinstance(allowance, (int, float)) and allowance > 0:
             budget_allowance += float(allowance)
 
-    # Find the latest budget_left value from the chronological end
-    for tx in reversed(transactions):
+    # Find the latest budget_left value from the chronological end (newest first)
+    sorted_txs_desc = sorted(
+        transactions,
+        key=lambda tx: (tx.get("serial_date") or 0, tx.get("date", "")),
+        reverse=True,
+    )
+    for tx in sorted_txs_desc:
         b_val = tx.get("budget_left")
         if b_val is not None and isinstance(b_val, (int, float)):
             budget_left = float(b_val)

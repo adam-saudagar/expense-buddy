@@ -286,12 +286,10 @@ def compute_net_worth_series(
             rate = rates.get(curr.upper(), 1.0) or 1.0
             bal_eur = bal / rate
             t = acc_types.get(acc_name, "current")
+            assets_eur += bal_eur
             if t == "payable":
                 # Payable balance is liability (debt)
                 liabilities_eur += bal_eur
-            else:
-                # Current, Saving, Receivable are assets
-                assets_eur += bal_eur
         net_eur = assets_eur - liabilities_eur
         return round(net_eur, 2), round(assets_eur, 2), round(liabilities_eur, 2)
 

@@ -132,12 +132,6 @@ def compute_budget_overview(
         if tx.get("date", "").startswith(cur_month_str)
     ]
 
-    total_spent_eur = sum(
-        float(tx.get("amount_eur", 0.0) or 0.0)
-        for tx in cur_month_txs
-        if tx.get("type", "").lower() == "expense"
-    )
-
     # Look for the latest recorded budget_left or budget_allowance
     budget_allowance = 0.0
     budget_left: Optional[float] = None
@@ -160,16 +154,7 @@ def compute_budget_overview(
             budget_left = float(b_val)
             break
 
-    # If no budget allowance was explicitly recorded for this month,
-    # estimate allowance as (budget_left + total_spent_eur) if budget_left is positive
-    if budget_allowance <= 0:
-        if budget_left is not None and budget_left > 0:
-            budget_allowance = budget_left + total_spent_eur
-        else:
-            budget_allowance = total_spent_eur  # fallback
-
-    if budget_left is None:
-        budget_left = max(0.0, budget_allowance - total_spent_eur)
+    total_spent_eur = budget_allowance - budget_left
 
     # Burn pace calculations
     days_passed = max(1, day_of_month)

@@ -87,17 +87,22 @@ class TestAnalyticsService(unittest.TestCase):
         ]
         rates = {"EUR": 1.0}
         txs = [
-            {"date": "2026-11-01", "type": "Income", "from_account": "-", "to_account": "Bank Alpha", "amount": 600.0},
-            {"date": "2026-11-02", "type": "Expense", "from_account": "Bank Alpha", "to_account": "-", "amount": 100.0},
+            {"date": "2026-11-01", "type": "Income", "from_account": "-", "to_account": "Bank Alpha", "amount": 600.0, "target_amount": 600.0},
+            {"date": "2026-11-02", "type": "Expense", "from_account": "Bank Alpha", "to_account": "-", "amount": 100.0, "target_amount": 100.0},
+            # Transfer 100 EUR from Bank Alpha to Savings Account
+            {"date": "2026-11-03", "type": "Transfer", "from_account": "Bank Alpha", "to_account": "Savings Account", "amount": 100.0, "target_amount": 100.0},
         ]
         res = compute_net_worth_series(accounts, txs, rates)
-        # Initial net worth: 1000 (asset) + 2000 (asset) - 500 (liability) = 2500
-        # After 2026-11-01 income: Bank Alpha = 1600 -> Net = 1600 + 2000 - 500 = 3100
-        # After 2026-11-02 expense: Bank Alpha = 1500 -> Net = 1500 + 2000 - 500 = 3000
+        # With payable balances added into gross assets:
+        # After 2026-11-03 transfer: Bank Alpha = 1400, Savings = 2100, Credit Card = 500
+        # Gross Assets = 1400 + 2100 + 500 = 4000, Liabilities = 500 -> Net = 4000 - 500 = 3500.0
         self.assertIn("2026-11-01", res["dates"])
         self.assertIn("2026-11-02", res["dates"])
-        # Current balances net worth: 1500 + 2200 - 300 = 3400
-        self.assertEqual(res["current_net_worth"], 3400.0)
+        self.assertIn("2026-11-03", res["dates"])
+        self.assertEqual(res["net_worth"][res["dates"].index("2026-11-03")], 3500.0)
+        # Current balances: Bank Alpha = 1500, Savings = 2200, Credit Card = 300
+        # Gross Assets = 1500 + 2200 + 300 = 4000, Liabilities = 300 -> Net = 4000 - 300 = 3700.0
+        self.assertEqual(res["current_net_worth"], 3700.0)
 
     def test_compute_monthly_cashflow_series(self):
         txs = [

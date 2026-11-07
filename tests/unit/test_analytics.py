@@ -72,7 +72,7 @@ class TestAnalyticsService(unittest.TestCase):
         accounts = [
             {"name": "Bank Alpha", "currency": "EUR", "initial": 1000.0, "current_balance": 1500.0, "account_type": "current"},
             {"name": "Savings Account", "currency": "EUR", "initial": 2000.0, "current_balance": 2200.0, "account_type": "saving"},
-            {"name": "Credit Card", "currency": "EUR", "initial": 500.0, "current_balance": 300.0, "account_type": "payable"},
+            {"name": "Credit Card", "currency": "EUR", "initial": -500.0, "current_balance": -300.0, "account_type": "payable"},
         ]
         rates = {"EUR": 1.0}
         txs = [
@@ -82,16 +82,18 @@ class TestAnalyticsService(unittest.TestCase):
             {"date": "2026-11-03", "type": "Transfer", "from_account": "Bank Alpha", "to_account": "Savings Account", "amount": 100.0, "target_amount": 100.0},
         ]
         res = compute_net_worth_series(accounts, txs, rates)
-        # With payable balances added into gross assets:
-        # After 2026-11-03 transfer: Bank Alpha = 1400, Savings = 2100, Credit Card = 500
-        # Gross Assets = 1400 + 2100 + 500 = 4000, Liabilities = 500 -> Net = 4000 - 500 = 3500.0
+        # Payable is a liability: a negative balance represents debt.
+        # After 2026-11-03: Bank Alpha = 1400, Savings = 2100, Credit Card = -500
+        # Assets = 1400 + 2100 = 3500, Liabilities = 500 -> Net = 3000.0
         self.assertIn("2026-11-01", res["dates"])
         self.assertIn("2026-11-02", res["dates"])
         self.assertIn("2026-11-03", res["dates"])
-        self.assertEqual(res["net_worth"][res["dates"].index("2026-11-03")], 3500.0)
-        # Current balances: Bank Alpha = 1500, Savings = 2200, Credit Card = 300
-        # Gross Assets = 1500 + 2200 + 300 = 4000, Liabilities = 300 -> Net = 4000 - 300 = 3700.0
-        self.assertEqual(res["current_net_worth"], 3700.0)
+        self.assertEqual(res["net_worth"][res["dates"].index("2026-11-03")], 3000.0)
+        # Current balances: Bank Alpha = 1500, Savings = 2200, Credit Card = -300
+        # Assets = 1500 + 2200 = 3700, Liabilities = 300 -> Net = 3400.0
+        self.assertEqual(res["current_net_worth"], 3400.0)
+        self.assertEqual(res["current_assets"], 3700.0)
+        self.assertEqual(res["current_liabilities"], 300.0)
 
     def test_compute_monthly_cashflow_series(self):
         txs = [

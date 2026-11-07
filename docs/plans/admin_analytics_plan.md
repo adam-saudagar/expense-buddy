@@ -28,7 +28,7 @@ All analytics are computed and displayed normalized in **EUR (€)**. Non-EUR ac
    - **Visual**: Smooth gradient line/area chart tracking Net Worth in EUR chronologically.
    - **Methodology**:
      - Evaluates initial account balances in EUR from the `Accounts` table.
-     - Sequentially applies all chronological transactions (income, expense, and transfers) with proper asset vs. liability adjustments (Current, Saving, Receivable as Assets; Payable as Liabilities).
+     - Sequentially applies all chronological transactions (income, expense, and transfers). Payable is a liability; Current, Receivable, and Saving are assets. Net worth is the sum of all balances, so payable debt reduces net worth.
      - Aggregates daily/periodic snapshots.
    - **Interactive Timestamp Selection**: Clicking any point or date on the timeline triggers an HTMX fetch displaying the specific transactions that occurred on that date/timestamp.
 

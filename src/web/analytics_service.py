@@ -231,7 +231,8 @@ def compute_net_worth_series(
     """
     Calculates historical Net Worth timeline in EUR chronologically.
     Accounts: [Account Name, Currency, Initial, Total In, Total Out, Current Balance, Account Type]
-    Net Worth = Assets (Current + Saving + Receivable) - Liabilities (Payable).
+    Assets are Current, Receivable, and Saving accounts; Payable is a liability.
+    Net Worth = Assets - Liabilities, which equals the signed sum of all balances.
     """
     if not accounts:
         return {"dates": [], "net_worth": [], "assets": [], "liabilities": [], "current": 0.0}
@@ -251,6 +252,12 @@ def compute_net_worth_series(
         current_balances[name] = bal
 
     def calculate_total_net(balances: Dict[str, float]) -> Tuple[float, float, float]:
+        """
+        Takes a map of account name to signed balance and returns
+        (net worth, assets, liabilities) in EUR.
+        Payable balances are negated into liabilities; all other account
+        types are assets, so net worth remains the sum of all balances.
+        """
         assets_eur = 0.0
         liabilities_eur = 0.0
         for acc_name, bal in balances.items():
@@ -258,10 +265,13 @@ def compute_net_worth_series(
             rate = rates.get(curr.upper(), 1.0) or 1.0
             bal_eur = bal / rate
             t = acc_types.get(acc_name, "current")
-            assets_eur += bal_eur
             if t == "payable":
-                # Payable balance is liability (debt)
-                liabilities_eur += bal_eur
+                # Payable is a liability: negative balance means debt,
+                # so negate it to keep liabilities positive for debt.
+                liabilities_eur += -bal_eur
+            else:
+                # Current, Receivable, and Saving accounts are assets
+                assets_eur += bal_eur
         net_eur = assets_eur - liabilities_eur
         return round(net_eur, 2), round(assets_eur, 2), round(liabilities_eur, 2)
 

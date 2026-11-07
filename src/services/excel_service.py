@@ -325,53 +325,40 @@ class ExcelService:
                     balance = float(raw_bal) if isinstance(raw_bal, (int, float)) else 0.0
 
                     if is_admin:
-                        if acc_type == "recievable":
-                            is_positive_good = True
-                        elif acc_type == "payable":
-                            is_positive_good = False
-                        else:
-                            is_positive_good = True
+                        is_positive_good = True
                     else:
-                        if acc_type == "recievable":
-                            is_positive_good = False
-                        elif acc_type == "payable":
-                            is_positive_good = True
-                        else:
-                            is_positive_good = True
+                        # Receivables and payables are sign-reversed for non-admin viewers
+                        is_positive_good = acc_type not in ("recievable", "payable")
 
-                    if abs(balance) < 0.001:
+                    # Non-admin payable balances are negated: negative raw = debt,
+                    # so it displays as a positive amount due like a receivable.
+                    display_balance = -balance if (acc_type == "payable" and not is_admin) else balance
+
+                    if abs(display_balance) < 0.001:
                         color = "neutral"
                         status_label = "Settled"
-                    elif balance > 0:
+                    elif display_balance > 0:
                         color = "emerald" if is_positive_good else "rose"
                         if not is_admin:
-                            if acc_type == "recievable":
+                            if acc_type in ("recievable", "payable"):
                                 status_label = "Amount Due"
-                            elif acc_type == "payable":
-                                status_label = "To Receive"
                             else:
                                 status_label = "Available"
                         else:
                             if acc_type == "recievable":
                                 status_label = "Receivable"
-                            elif acc_type == "payable":
-                                status_label = "Payable"
                             else:
                                 status_label = "Available"
                     else:
                         color = "rose" if is_positive_good else "emerald"
                         if not is_admin:
-                            if acc_type == "recievable":
+                            if acc_type in ("recievable", "payable"):
                                 status_label = "Credit / Overpaid"
-                            elif acc_type == "payable":
-                                status_label = "Amount Due"
                             else:
                                 status_label = "Overdrawn"
                         else:
                             if acc_type == "recievable":
                                 status_label = "Overpaid"
-                            elif acc_type == "payable":
-                                status_label = "Credit"
                             else:
                                 status_label = "Overdrawn"
 
@@ -382,6 +369,7 @@ class ExcelService:
                         "total_in": float(r[3]) if len(r) > 3 and isinstance(r[3], (int, float)) else 0.0,
                         "total_out": float(r[4]) if len(r) > 4 and isinstance(r[4], (int, float)) else 0.0,
                         "current_balance": balance,
+                        "display_balance": display_balance,
                         "description": str(r[6]).strip() if len(r) > 6 and r[6] else "",
                         "account_type": acc_type,
                         "is_positive_good": is_positive_good,

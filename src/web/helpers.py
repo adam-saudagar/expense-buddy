@@ -5,8 +5,9 @@ def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
     """
     Computes total balance, net position, total in, and total out per currency.
     Applies perspective adjustments:
-    - Non-admin: receivable balance is debt owed to admin (deducted from net)
-    - Admin: payable balance is debt owed to viewer (deducted from net)
+    - Non-admin: receivable balance is debt owed to admin (deducted from net);
+      payable balances stay signed, so a negative balance reduces the net
+    - Admin: every account balance is added as-is
     """
     totals = {}
     for acc in accounts:
@@ -29,16 +30,10 @@ def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
         totals[curr]["count"] += 1
 
         # Perspective adjustment for viewer net position:
-        if not is_admin:
-            if acc_type == "recievable":
-                totals[curr]["viewer_net"] -= bal
-            else:
-                totals[curr]["viewer_net"] += bal
+        if not is_admin and acc_type == "recievable":
+            totals[curr]["viewer_net"] -= bal
         else:
-            if acc_type == "payable":
-                totals[curr]["viewer_net"] -= bal
-            else:
-                totals[curr]["viewer_net"] += bal
+            totals[curr]["viewer_net"] += bal
 
     for curr, data in totals.items():
         net = data["viewer_net"]

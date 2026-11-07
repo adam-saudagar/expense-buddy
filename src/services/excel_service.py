@@ -363,17 +363,14 @@ class ExcelService:
                     if is_admin:
                         is_positive_good = True
                     else:
-                        # Receivables and payables are sign-reversed for non-admin viewers
+                        # Receivables and payables are both treated as amounts due:
+                        # positive = owed to the admin, negative = credit/overpaid.
                         is_positive_good = acc_type not in ("recievable", "payable")
 
-                    # Non-admin payable balances are negated: negative raw = debt,
-                    # so it displays as a positive amount due like a receivable.
-                    display_balance = -balance if (acc_type == "payable" and not is_admin) else balance
-
-                    if abs(display_balance) < 0.001:
+                    if abs(balance) < 0.001:
                         color = "neutral"
                         status_label = "Settled"
-                    elif display_balance > 0:
+                    elif balance > 0:
                         color = "emerald" if is_positive_good else "rose"
                         if not is_admin:
                             if acc_type in ("recievable", "payable"):
@@ -405,7 +402,6 @@ class ExcelService:
                         "total_in": float(r[3]) if len(r) > 3 and isinstance(r[3], (int, float)) else 0.0,
                         "total_out": float(r[4]) if len(r) > 4 and isinstance(r[4], (int, float)) else 0.0,
                         "current_balance": balance,
-                        "display_balance": display_balance,
                         "description": str(r[6]).strip() if len(r) > 6 and r[6] else "",
                         "account_type": acc_type,
                         "is_positive_good": is_positive_good,
@@ -472,7 +468,7 @@ class ExcelService:
                     display_amount = target_amount if target_amount > 0 else amount
 
                     to_acc_type = account_types.get(to_acc.lower(), "current")
-                    if to_acc_type == "recievable" and not is_admin:
+                    if to_acc_type in ("recievable", "payable") and not is_admin:
                         direction = "outgoing"
                     else:
                         direction = "incoming"
@@ -487,7 +483,7 @@ class ExcelService:
                     display_amount = amount
 
                     from_acc_type = account_types.get(from_acc.lower(), "current")
-                    if from_acc_type == "recievable" and not is_admin:
+                    if from_acc_type in ("recievable", "payable") and not is_admin:
                         direction = "incoming"
                     else:
                         direction = "outgoing"

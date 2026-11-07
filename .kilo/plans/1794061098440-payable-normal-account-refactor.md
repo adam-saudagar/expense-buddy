@@ -8,42 +8,38 @@ Remove the payable double-counting in analytics and align the viewer-facing acco
 
 - `PayableTable` classification stays; no workbook migration or schema versioning.
 - Payable debt is a **negative** balance.
-- Non-admin account card: negate the payable balance before display/status. Negative raw balance -> positive shown amount, red `Amount Due`; positive raw balance -> green `Credit / Overpaid`.
+- Non-admin account card: no sign negation. Payable behaves exactly like receivable: positive raw balance -> red `Amount Due`; negative raw balance -> green `Credit / Overpaid`.
 - Admin account card: normal account semantics. Positive -> green `Available`; negative -> red `Overdrawn`.
-- Net KPI adds each account's raw balance. Non-admin still subtracts only receivables; admin no longer subtracts payables.
+- Net KPI adds each account's raw balance for admin. Non-admin subtracts both receivable and payable balances; admin no longer subtracts payables.
 - Analytics classification: **Payable is a liability; Current, Receivable, and Saving are assets.** Net worth is the sum of all balances:
   - `assets_eur` = signed sum of non-payable (current / receivable / saving) balances.
   - `liabilities_eur` = negated signed sum of payable balances (positive for debt, negative for credit).
   - `net_eur = assets_eur - liabilities_eur`, which equals the sum of all balances.
-- Transaction flow direction for payables: no change. The existing default (expense from payable -> `outgoing`, income to payable -> `incoming`) already matches the sign-reversed payable perspective.
+- Transaction flow direction: payables now flip like receivables for non-admin viewers (expense from -> `incoming`, income to -> `outgoing`).
 
 ## Files and Changes
 
 ### 1. `src/services/excel_service.py` — `get_viewer_accounts`
 
-- Compute a display value for each account:
-  - Admin: `display_balance = balance`.
-  - Non-admin `payable`: `display_balance = -balance`.
-  - All other non-admin types: `display_balance = balance`.
-- Use `display_balance` for zero/positive/negative branching and for `color` / `status_label`.
+- Use the raw balance for zero/positive/negative branching and for `color` / `status_label`; do not negate payable.
 - Admin:
   - `is_positive_good = True` for every type.
   - Remove payable-only status branches. Receivable keeps `Receivable` / `Overpaid`; every other type uses `Available` / `Overdrawn`.
 - Non-admin:
   - `is_positive_good = False` for both `recievable` and `payable`.
-  - `recievable` and `payable` both use `Amount Due` when display balance is positive and `Credit / Overpaid` when negative.
+  - `recievable` and `payable` both use `Amount Due` when the balance is positive and `Credit / Overpaid` when negative.
   - Other types keep `Available` / `Overdrawn`.
-- Return raw `current_balance` unchanged (used by KPI totals and analytics) plus a new `display_balance` field for the account card.
+- Return `current_balance` only; no separate display field.
 
 ### 2. `src/web/templates/partials/accounts_grid.html`
 
-- In the current balance block, render `acc.display_balance` instead of `acc.current_balance`.
+- Render `acc.current_balance`.
 - Keep the existing Payable icon and type badge: the account is still classified as payable, only its balance presentation changes.
 
 ### 3. `src/web/helpers.py` — `compute_currency_totals`
 
 - Remove the admin `payable` deduction so admin adds every raw balance.
-- Keep non-admin behavior: subtract `recievable`, add every other type as-is (including a negative payable balance).
+- Non-admin: subtract both `recievable` and `payable` balances; add every other type as-is.
 - Update the docstring to describe the new perspective rules.
 
 ### 4. `src/web/analytics_service.py` — `compute_net_worth_series`
@@ -74,13 +70,13 @@ Remove the payable double-counting in analytics and align the viewer-facing acco
 
 ## Data Flow and Edge Cases
 
-- Non-admin payable raw `-500`: `display_balance` is `500`, card is red `Amount Due`; KPI adds `-500` so the viewer net drops; analytics counts `500` in liabilities.
-- Non-admin payable raw `500` (credit/prepaid): `display_balance` is `-500`, card is green `Credit / Overpaid`; KPI adds `500`; analytics records a `-500` liability (credit) and net worth rises by `500`.
+- Non-admin payable raw `-500`: card is green `Credit / Overpaid`; KPI subtracts `-500`, increasing the viewer net by `500`; analytics counts `500` in liabilities.
+- Non-admin payable raw `500` (amount due): card is red `Amount Due`; KPI subtracts `500`, reducing the viewer net by `500`; analytics records a `-500` liability (credit) and net worth rises by `500`.
 - Zero payable balance: neutral `Settled`.
 - Multi-currency: unchanged; analytics converts each balance to EUR before the classification split.
 - Admin payable raw `-500`: card shows `-€500` red `Overdrawn`; net worth drops by the debt.
 - Mixed payable accounts summing to a net credit: the liability value is negative, keeping `net_worth = sum of all balances`.
-- Existing `format_currency` hides negative signs for non-admin, so `display_balance` only needs to drive color/status and the rendered magnitude.
+- `format_currency` hides negative signs for non-admin, so the card shows the magnitude while the badge communicates direction.
 
 ## Validation
 
@@ -96,12 +92,12 @@ PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
 
 Manual checks:
 
-- Non-admin viewer with a payable account at `-500`: red `Amount Due`, KPI net reduced.
+- Non-admin viewer with a payable account at `-500`: green `Credit / Overpaid`, KPI net increased.
 - Admin: payable account at `-500` shows red `Overdrawn`, analytics net worth lower and liabilities `500`.
-- A payable account at `+100` shows green `Credit / Overpaid` for the viewer; analytics treats it as a negative liability so net worth still equals the sum of balances.
+- A payable account at `+100` shows red `Amount Due` for the viewer; analytics treats it as a negative liability so net worth still equals the sum of balances.
 
 ## Risks
 
-- `current_balance` must stay raw; only `display_balance` is negated for non-admin payables. Changing `current_balance` would corrupt KPI totals and analytics.
+- `current_balance` remains raw and is used directly for card color/status, KPI totals, and analytics.
 - The payable type badge remains visible even though status labels no longer say `Payable`.
 - No migration is included; existing workbook rows and `PayableTable` data are untouched.

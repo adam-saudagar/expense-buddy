@@ -130,7 +130,7 @@
                     </span>
                 </div>
                 <div class="text-2xl sm:text-3xl font-extrabold tracking-tight {% if acc.color == 'emerald' %}text-emerald-400{% elif acc.color == 'rose' %}text-rose-400{% else %}text-slate-400{% endif %}">
-                    {{ acc.display_balance | format_currency(acc.currency, is_admin) }}
+                    {{ acc.current_balance | format_currency(acc.currency, is_admin) }}
                 </div>
             </div>
         </div>

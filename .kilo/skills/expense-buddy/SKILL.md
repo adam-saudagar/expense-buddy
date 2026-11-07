@@ -172,7 +172,7 @@ The Excel sheet in OneDrive requires the following tables:
 - **Non-Admin Viewers**:
   - Only see accounts assigned to them in the `Accounts` table.
   - **Receivable Accounts** (IOUs): Positive balance means they owe money (labeled **Amount Due**, colored **Red**).
-  - **Payable Accounts**: Sign-reversed like receivables. A negative raw balance (debt) displays as positive **Amount Due** (colored **Red**); a positive raw balance (credit) displays as **Credit / Overpaid** (colored **Green**).
+  - **Payable Accounts**: Treated like receivables in the viewer portal: a positive balance is **Amount Due** (colored **Red**) and a negative balance is **Credit / Overpaid** (colored **Green**). Only analytics differs: payables are liabilities while receivables are assets.
   - Negative values are converted to positive displays with clear badge status pills.
 - **Admin**:
   - Sees all accounts across the entire workbook.

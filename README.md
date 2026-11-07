@@ -238,7 +238,7 @@ Expense Buddy includes a dark-mode web portal for non-admin viewers (family, fri
      - Money spent on their behalf is displayed as an **Outflow** (colored **Red** - amount due).
      - Money paid back is displayed as an **Inflow** (colored **Green** - credit / settlement).
      - Positive balance represents amount due (colored **Red**).
-   - **Payable Accounts**: A negative balance represents outstanding debt. For non-admin viewers the sign is reversed like receivables: debt shows as **Amount Due** (colored **Red**) and credit as **Credit / Overpaid** (colored **Green**). Admin sees payables as normal accounts (positive **Available**, negative **Overdrawn**).
+   - **Payable Accounts**: Treated like receivables in the web portal: a positive balance shows **Amount Due** (colored **Red**) and a negative balance shows **Credit / Overpaid** (colored **Green**). Analytics is the only difference—payables are liabilities, while receivables are assets. Admin sees payables as normal accounts (positive **Available**, negative **Overdrawn**).
    - **Current / Savings Accounts**: Positive balance is colored **Green** (available funds).
    - **No Negative Signs**: Non-admin viewers are shown clean positive numbers with badges (`Amount Due`, `Credit / Overpaid`, `Available`, `Overdrawn`) to eliminate confusion.
 4. **Live Search & Filter**: Instant, debounced search across descriptions, categories, dates, and accounts powered by HTMX partial rendering with pagination.

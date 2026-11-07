@@ -1,6 +1,18 @@
 from typing import List, Optional, Tuple
 
 
+def filter_active_accounts(accounts: list) -> list:
+    """
+    Removes settled accounts from a viewer account list for display.
+    Input: account dicts from ExcelService.get_viewer_accounts.
+    Output: accounts whose current balance is not effectively zero.
+    """
+    return [
+        acc for acc in accounts
+        if abs(float(acc.get("current_balance", 0.0) or 0.0)) >= 0.001
+    ]
+
+
 def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
     """
     Computes total balance, net position, total in, and total out per currency.

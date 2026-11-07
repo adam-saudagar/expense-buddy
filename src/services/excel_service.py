@@ -138,7 +138,41 @@ class ExcelService:
             logger.error("Failed to fetch TransferCategory: %s", e)
             return self._transfer_categories_cache or []
 
+    @staticmethod
+    def _parse_balance(value: Any) -> Optional[float]:
+        """
+        Converts a raw Accounts balance cell into a numeric balance.
+        Input: value from the Accounts 'Current Balance' column.
+        Output: float balance, or None when the value is missing or non-numeric.
+        """
+        if isinstance(value, (int, float)):
+            return float(value)
+        if isinstance(value, str):
+            cleaned = value.strip()
+            if not cleaned:
+                return None
+            try:
+                return float(cleaned)
+            except ValueError:
+                return None
+        return None
+
+    @staticmethod
+    def _is_settled(value: Any) -> bool:
+        """
+        Determines whether an account balance is effectively zero.
+        Input: raw Accounts 'Current Balance' cell.
+        Output: True when the balance is a valid number within ±0.001 of zero.
+        """
+        balance = ExcelService._parse_balance(value)
+        return balance is not None and abs(balance) < 0.001
+
     def get_accounts(self, force_refresh: bool = False) -> List[str]:
+        """
+        Retrieves selectable account names from the Accounts table.
+        Input: force_refresh bypasses the in-memory cache.
+        Output: list of account names excluding settled (zero-balance) accounts.
+        """
         if not force_refresh and self._accounts_cache:
             return self._accounts_cache
 
@@ -148,6 +182,8 @@ class ExcelService:
             currencies = {}
             for row in rows:
                 if row and str(row[0]).strip():
+                    if self._is_settled(row[5] if len(row) > 5 else None):
+                        continue
                     val = str(row[0]).strip()
                     curr = str(row[1]).strip() if len(row) > 1 and row[1] else "EUR"
                     if val not in accounts:

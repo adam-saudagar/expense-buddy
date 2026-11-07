@@ -1,10 +1,7 @@
 import unittest
 from src.web.analytics_service import (
-    classify_category,
-    compute_50_30_20_split,
     compute_budget_overview,
     compute_category_breakdown,
-    compute_mom_anomalies,
     compute_monthly_cashflow_series,
     compute_net_worth_series,
     normalize_to_eur,
@@ -20,14 +17,6 @@ class TestAnalyticsService(unittest.TestCase):
         self.assertEqual(normalize_to_eur(150.0, "CAD", rates), 100.0)
         # Fallback for unknown currency
         self.assertEqual(normalize_to_eur(50.0, "XYZ", rates), 50.0)
-
-    def test_classify_category(self):
-        self.assertEqual(classify_category("Rent"), "needs")
-        self.assertEqual(classify_category("Groceries"), "needs")
-        self.assertEqual(classify_category("Electricity Bill"), "needs")
-        self.assertEqual(classify_category("Dining Out"), "wants")
-        self.assertEqual(classify_category("Netflix Subscription"), "wants")
-        self.assertEqual(classify_category("Unspecified"), "wants")
 
     def test_resolve_date_range(self):
         # Specific month
@@ -116,21 +105,6 @@ class TestAnalyticsService(unittest.TestCase):
         self.assertEqual(cf["income"], [3000.0, 3000.0])
         self.assertEqual(cf["expense"], [1500.0, 1000.0])
         self.assertEqual(cf["net"], [1500.0, 2000.0])
-        self.assertEqual(cf["savings_rate"], [50.0, 66.7])
-
-    def test_compute_50_30_20_split(self):
-        txs = [
-            {"date": "2026-11-01", "type": "Income", "amount_eur": 2000.0},
-            {"date": "2026-11-02", "type": "Expense", "category": "Rent", "amount_eur": 800.0},
-            {"date": "2026-11-03", "type": "Expense", "category": "Dining Out", "amount_eur": 200.0},
-        ]
-        split = compute_50_30_20_split(txs)
-        self.assertEqual(split["needs_eur"], 800.0)
-        self.assertEqual(split["wants_eur"], 200.0)
-        self.assertEqual(split["savings_eur"], 1000.0)
-        self.assertEqual(split["needs_pct"], 40.0)
-        self.assertEqual(split["wants_pct"], 10.0)
-        self.assertEqual(split["savings_pct"], 50.0)
 
 
 if __name__ == "__main__":

@@ -5,22 +5,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.core.utils import get_current_date
 
 
-NEEDS_KEYWORDS = {
-    "rent", "grocer", "grocery", "groceries", "utility", "utilities", "electricity",
-    "water", "gas", "bill", "bills", "insurance", "health", "healthcare", "medical",
-    "doctor", "pharmacy", "medicine", "commute", "transport", "transit", "fuel",
-    "petrol", "tax", "taxes", "education", "tuition"
-}
-
-WANTS_KEYWORDS = {
-    "dining", "restaurant", "cafe", "coffee", "food", "takeout", "shopping",
-    "clothes", "clothing", "entertainment", "movie", "movies", "game", "games",
-    "subscription", "subscriptions", "netflix", "spotify", "travel", "flight",
-    "hotel", "vacation", "trip", "hobby", "hobbies", "personal", "gift", "gifts",
-    "party", "leisure", "snack", "snacks"
-}
-
-
 def normalize_to_eur(amount: float, currency: str, rates: Dict[str, float]) -> float:
     """Converts an amount from the specified currency to EUR using rates where EUR = 1.0."""
     if not amount:
@@ -29,18 +13,6 @@ def normalize_to_eur(amount: float, currency: str, rates: Dict[str, float]) -> f
     if rate <= 0:
         rate = 1.0
     return round(amount / rate, 2)
-
-
-def classify_category(category_name: str) -> str:
-    """Classifies an expense category as 'needs' or 'wants'."""
-    cat_lower = (category_name or "").strip().lower()
-    for kw in NEEDS_KEYWORDS:
-        if kw in cat_lower:
-            return "needs"
-    for kw in WANTS_KEYWORDS:
-        if kw in cat_lower:
-            return "wants"
-    return "wants"
 
 
 def resolve_date_range(
@@ -366,7 +338,7 @@ def compute_monthly_cashflow_series(
     months_limit: int = 12,
 ) -> dict:
     """
-    Computes monthly Income, Expense, Net Cashflow, and Savings Rate % in EUR
+    Computes monthly Income, Expense, and Net Cashflow in EUR
     over the most recent N months.
     """
     monthly_data: Dict[str, Dict[str, float]] = {}
@@ -396,13 +368,11 @@ def compute_monthly_cashflow_series(
     income_series = []
     expense_series = []
     net_series = []
-    savings_rates = []
 
     for ym in sorted_months:
         inc = round(monthly_data[ym]["income"], 2)
         exp = round(monthly_data[ym]["expense"], 2)
         net = round(inc - exp, 2)
-        rate = round(((inc - exp) / inc * 100), 1) if inc > 0 else (0.0 if exp == 0 else -100.0)
 
         # Label: 'Nov 2026'
         try:
@@ -415,7 +385,6 @@ def compute_monthly_cashflow_series(
         income_series.append(inc)
         expense_series.append(exp)
         net_series.append(net)
-        savings_rates.append(rate)
 
     return {
         "months": sorted_months,
@@ -423,155 +392,5 @@ def compute_monthly_cashflow_series(
         "income": income_series,
         "expense": expense_series,
         "net": net_series,
-        "savings_rate": savings_rates,
     }
 
-
-def compute_mom_anomalies(
-    transactions: List[dict],
-    selected_month: Optional[str] = None,
-) -> dict:
-    """
-    Detects category spending spikes and month-over-month variances.
-    Compares selected_month against previous month and rolling 3-month baseline.
-    """
-    today = datetime.strptime(get_current_date(), "%Y-%m-%d").date()
-    target_ym = selected_month or today.strftime("%Y-%m")
-
-    # Group expenses by month and category
-    month_cat_spend: Dict[str, Dict[str, float]] = {}
-
-    for tx in transactions:
-        if tx.get("type", "").lower() != "expense":
-            continue
-        d = tx.get("date", "")
-        if len(d) < 7:
-            continue
-        ym = d[:7]
-        cat = (tx.get("category", "") or "General").strip()
-        amt = float(tx.get("amount_eur", 0.0) or 0.0)
-
-        if ym not in month_cat_spend:
-            month_cat_spend[ym] = {}
-        month_cat_spend[ym][cat] = month_cat_spend[ym].get(cat, 0.0) + amt
-
-    # Determine previous month
-    target_dt = datetime.strptime(target_ym, "%Y-%m").date()
-    if target_dt.month == 1:
-        prev_dt = date(target_dt.year - 1, 12, 1)
-    else:
-        prev_dt = date(target_dt.year, target_dt.month - 1, 1)
-    prev_ym = prev_dt.strftime("%Y-%m")
-
-    # Determine rolling 3 prior months
-    prior_3_months = []
-    cur_d = prev_dt
-    for _ in range(3):
-        prior_3_months.append(cur_d.strftime("%Y-%m"))
-        if cur_d.month == 1:
-            cur_d = date(cur_d.year - 1, 12, 1)
-        else:
-            cur_d = date(cur_d.year, cur_d.month - 1, 1)
-
-    current_spends = month_cat_spend.get(target_ym, {})
-    prev_spends = month_cat_spend.get(prev_ym, {})
-
-    rising = []
-    declining = []
-    anomalies = []
-
-    for cat, cur_amt in current_spends.items():
-        prev_amt = prev_spends.get(cat, 0.0)
-        diff_abs = round(cur_amt - prev_amt, 2)
-        diff_pct = round((diff_abs / prev_amt * 100), 1) if prev_amt > 0 else (100.0 if cur_amt > 0 else 0.0)
-
-        # Baseline average
-        prior_amts = [month_cat_spend.get(m, {}).get(cat, 0.0) for m in prior_3_months if m in month_cat_spend]
-        avg_3m = sum(prior_amts) / len(prior_amts) if prior_amts else prev_amt
-
-        item = {
-            "category": cat,
-            "current_amt": round(cur_amt, 2),
-            "prev_amt": round(prev_amt, 2),
-            "avg_3m": round(avg_3m, 2),
-            "diff_abs": diff_abs,
-            "diff_pct": diff_pct,
-        }
-
-        # Anomaly detection: spend > €50 and > 1.5x of 3-month average
-        if cur_amt > 50.0 and avg_3m > 0 and (cur_amt >= 1.5 * avg_3m):
-            item["anomaly_reason"] = f"+{diff_pct}% vs baseline"
-            anomalies.append(item)
-
-        if diff_abs > 0:
-            rising.append(item)
-        elif diff_abs < 0:
-            declining.append(item)
-
-    rising.sort(key=lambda x: x["diff_abs"], reverse=True)
-    declining.sort(key=lambda x: x["diff_abs"])
-    anomalies.sort(key=lambda x: x["diff_abs"], reverse=True)
-
-    return {
-        "target_month": target_ym,
-        "prev_month": prev_ym,
-        "rising": rising[:5],
-        "declining": declining[:5],
-        "anomalies": anomalies,
-    }
-
-
-def compute_50_30_20_split(
-    transactions: List[dict],
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-) -> dict:
-    """
-    Computes Needs vs Wants vs Savings breakdown against the 50/30/20 benchmark.
-    """
-    needs_eur = 0.0
-    wants_eur = 0.0
-    total_income_eur = 0.0
-
-    for tx in transactions:
-        d = tx.get("date", "")
-        if start_date and d < start_date:
-            continue
-        if end_date and d > end_date:
-            continue
-
-        tx_type = tx.get("type", "").lower()
-        amt_eur = float(tx.get("amount_eur", 0.0) or 0.0)
-
-        if tx_type == "expense":
-            cat = tx.get("category", "")
-            classification = classify_category(cat)
-            if classification == "needs":
-                needs_eur += amt_eur
-            else:
-                wants_eur += amt_eur
-        elif tx_type == "income":
-            total_income_eur += amt_eur
-
-    total_expense = needs_eur + wants_eur
-    # Savings is net income minus expenses (if positive), or 0
-    savings_eur = max(0.0, total_income_eur - total_expense) if total_income_eur > 0 else 0.0
-    grand_total = total_income_eur if total_income_eur > total_expense else total_expense
-
-    needs_pct = round((needs_eur / grand_total * 100), 1) if grand_total > 0 else 0.0
-    wants_pct = round((wants_eur / grand_total * 100), 1) if grand_total > 0 else 0.0
-    savings_pct = round((savings_eur / grand_total * 100), 1) if grand_total > 0 else 0.0
-
-    return {
-        "needs_eur": round(needs_eur, 2),
-        "needs_pct": needs_pct,
-        "needs_benchmark": 50,
-        "wants_eur": round(wants_eur, 2),
-        "wants_pct": wants_pct,
-        "wants_benchmark": 30,
-        "savings_eur": round(savings_eur, 2),
-        "savings_pct": savings_pct,
-        "savings_benchmark": 20,
-        "total_expense_eur": round(total_expense, 2),
-        "total_income_eur": round(total_income_eur, 2),
-    }

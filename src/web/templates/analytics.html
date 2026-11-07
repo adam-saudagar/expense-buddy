@@ -99,7 +99,7 @@
         </div>
 
         <!-- 1. KPI CARDS ROW -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <!-- Card 1: Remaining Budget -->
             <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-xl relative overflow-hidden group hover:border-slate-700 transition-all shadow-lg">
                 <div class="flex items-center justify-between text-xs font-medium text-slate-400">
@@ -165,28 +165,6 @@
                 </div>
                 <div class="mt-2 text-[11px] text-slate-500">
                     Total growth: {{ net_worth_data.change_pct }}%
-                </div>
-            </div>
-
-            <!-- Card 4: Savings Velocity -->
-            <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 backdrop-blur-xl relative overflow-hidden group hover:border-slate-700 transition-all shadow-lg">
-                <div class="flex items-center justify-between text-xs font-medium text-slate-400">
-                    <span>Monthly Savings Rate</span>
-                    <span class="text-indigo-400 text-[11px] font-semibold">Recent Velocity</span>
-                </div>
-                {% set latest_rate = cashflow_data.savings_rate[-1] if cashflow_data.savings_rate else 0.0 %}
-                {% set latest_net = cashflow_data.net[-1] if cashflow_data.net else 0.0 %}
-                <div class="mt-3 text-2xl font-extrabold text-white tracking-tight">
-                    {{ latest_rate }}%
-                </div>
-                <div class="mt-2 text-xs text-slate-400 flex items-center justify-between">
-                    <span>Net cash flow:</span>
-                    <span class="font-bold {% if latest_net >= 0 %}text-emerald-400{% else %}text-rose-400{% endif %}">
-                        {{ "+" if latest_net >= 0 else "" }}€{{ "%.2f"|format(latest_net) }}
-                    </span>
-                </div>
-                <div class="mt-2 text-[11px] text-slate-500 truncate">
-                    Across 12-month period
                 </div>
             </div>
         </div>
@@ -314,19 +292,18 @@
             </div>
         </section>
 
-        <!-- 4. MONTHLY CASH FLOW & SAVINGS RATE SECTION -->
+        <!-- 4. MONTHLY CASH FLOW SECTION -->
         <section class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2">
                 <div>
-                    <h2 class="text-lg font-bold text-white tracking-tight">Monthly Cash Flow & Savings Velocity</h2>
+                    <h2 class="text-lg font-bold text-white tracking-tight">Monthly Cash Flow</h2>
                     <p class="text-xs text-slate-400 mt-0.5">
-                        Total Income vs Expenses (Bars) and resulting Net Savings Rate % (Line).
+                        Total Income vs Expenses (Bars).
                     </p>
                 </div>
                 <div class="flex items-center gap-3 text-xs text-slate-400 font-medium">
                     <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Income</span>
                     <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>Expense</span>
-                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>Savings Rate %</span>
                 </div>
             </div>
 
@@ -335,107 +312,6 @@
             </div>
         </section>
 
-        <!-- 5. INSIGHTS ROW: MOM ANOMALIES & 50/30/20 ALLOCATION -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <!-- MoM Category Anomaly & Variance Detection -->
-            <div class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-4">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <h3 class="text-base font-bold text-white tracking-tight">Category Trend & Anomaly Flags</h3>
-                        <p class="text-xs text-slate-400 mt-0.5">Comparing {{ mom_anomalies.target_month }} vs {{ mom_anomalies.prev_month }} & 3-month baseline</p>
-                    </div>
-                </div>
-
-                {% if mom_anomalies.anomalies %}
-                <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-start gap-2.5">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    <div>
-                        <span class="font-bold">Spending Anomaly Detected:</span>
-                        {% for a in mom_anomalies.anomalies %}
-                        <span class="font-medium underline ml-1 cursor-pointer" onclick="loadCategoryDrilldown('{{ a.category }}')">{{ a.category }}</span> ({{ a.anomaly_reason }}){% if not loop.last %}, {% endif %}
-                        {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
-
-                <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
-                    <div class="text-[11px] font-bold uppercase text-slate-400 tracking-wider">Top Rising Spends</div>
-                    {% for r in mom_anomalies.rising %}
-                    <div class="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800/80 flex items-center justify-between text-xs cursor-pointer hover:bg-slate-800/70 transition-all" onclick="loadCategoryDrilldown('{{ r.category }}')">
-                        <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                            <span class="font-semibold text-slate-200">{{ r.category }}</span>
-                        </div>
-                        <div class="font-mono text-right">
-                            <span class="text-rose-400 font-bold">+€{{ "%.2f"|format(r.diff_abs) }}</span>
-                            <span class="text-slate-500 text-[10px] ml-1">(+{{ r.diff_pct }}%)</span>
-                        </div>
-                    </div>
-                    {% else %}
-                    <div class="text-xs text-slate-500 py-2">No rising categories recorded this month.</div>
-                    {% endfor %}
-
-                    <div class="text-[11px] font-bold uppercase text-slate-400 tracking-wider pt-2">Top Declining Spends</div>
-                    {% for d in mom_anomalies.declining %}
-                    <div class="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800/80 flex items-center justify-between text-xs cursor-pointer hover:bg-slate-800/70 transition-all" onclick="loadCategoryDrilldown('{{ d.category }}')">
-                        <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            <span class="font-semibold text-slate-200">{{ d.category }}</span>
-                        </div>
-                        <div class="font-mono text-right">
-                            <span class="text-emerald-400 font-bold">-€{{ "%.2f"|format(d.diff_abs|abs) }}</span>
-                            <span class="text-slate-500 text-[10px] ml-1">({{ d.diff_pct }}%)</span>
-                        </div>
-                    </div>
-                    {% else %}
-                    <div class="text-xs text-slate-500 py-2">No declining categories recorded.</div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <!-- 50/30/20 Needs vs Wants Split -->
-            <div class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-xl shadow-xl space-y-5">
-                <div>
-                    <h3 class="text-base font-bold text-white tracking-tight">50 / 30 / 20 Budget Framework</h3>
-                    <p class="text-xs text-slate-400 mt-0.5">Essential Needs (50%) vs Discretionary Wants (30%) vs Savings (20%)</p>
-                </div>
-
-                <!-- Horizontal Segmented Progress Bar -->
-                <div class="space-y-1.5">
-                    <div class="w-full bg-slate-800 rounded-xl h-4 overflow-hidden flex">
-                        <div class="bg-indigo-500 h-full transition-all duration-500" style="width: {{ split_50_30_20.needs_pct }}%;" title="Needs: {{ split_50_30_20.needs_pct }}%"></div>
-                        <div class="bg-amber-500 h-full transition-all duration-500" style="width: {{ split_50_30_20.wants_pct }}%;" title="Wants: {{ split_50_30_20.wants_pct }}%"></div>
-                        <div class="bg-emerald-500 h-full transition-all duration-500" style="width: {{ split_50_30_20.savings_pct }}%;" title="Savings: {{ split_50_30_20.savings_pct }}%"></div>
-                    </div>
-                </div>
-
-                <!-- Stat Cards Grid -->
-                <div class="grid grid-cols-3 gap-3 pt-2">
-                    <!-- Needs -->
-                    <div class="p-3.5 rounded-2xl bg-slate-800/50 border border-slate-800 text-center">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-400">Needs (50%)</span>
-                        <div class="text-base font-bold text-white mt-1">€{{ "%.2f"|format(split_50_30_20.needs_eur) }}</div>
-                        <div class="text-xs text-slate-400 mt-0.5">{{ split_50_30_20.needs_pct }}% of total</div>
-                    </div>
-
-                    <!-- Wants -->
-                    <div class="p-3.5 rounded-2xl bg-slate-800/50 border border-slate-800 text-center">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Wants (30%)</span>
-                        <div class="text-base font-bold text-white mt-1">€{{ "%.2f"|format(split_50_30_20.wants_eur) }}</div>
-                        <div class="text-xs text-slate-400 mt-0.5">{{ split_50_30_20.wants_pct }}% of total</div>
-                    </div>
-
-                    <!-- Savings -->
-                    <div class="p-3.5 rounded-2xl bg-slate-800/50 border border-slate-800 text-center">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Savings (20%)</span>
-                        <div class="text-base font-bold text-white mt-1">€{{ "%.2f"|format(split_50_30_20.savings_eur) }}</div>
-                        <div class="text-xs text-slate-400 mt-0.5">{{ split_50_30_20.savings_pct }}% of total</div>
-                    </div>
-                </div>
-            </div>
-        </div>
     </main>
 </div>
 
@@ -602,7 +478,7 @@
     }
 
     // 3. Initialize Monthly Cash Flow Chart
-    function initCashflowChart(labels, income, expense, savingsRate) {
+    function initCashflowChart(labels, income, expense) {
         const ctx = document.getElementById('cashflowChart').getContext('2d');
         if (cashflowChartInstance) {
             cashflowChartInstance.destroy();
@@ -627,17 +503,6 @@
                         backgroundColor: 'rgba(244, 63, 94, 0.75)',
                         borderRadius: 6,
                         yAxisID: 'y'
-                    },
-                    {
-                        type: 'line',
-                        label: 'Savings Rate %',
-                        data: savingsRate,
-                        borderColor: '#818cf8',
-                        backgroundColor: '#818cf8',
-                        borderWidth: 2,
-                        tension: 0.25,
-                        pointRadius: 4,
-                        yAxisID: 'y1'
                     }
                 ]
             },
@@ -656,15 +521,6 @@
                             color: '#94a3b8',
                             font: { size: 10 },
                             callback: function(val) { return '€' + (val >= 1000 ? (val/1000).toFixed(0) + 'k' : val); }
-                        }
-                    },
-                    y1: {
-                        position: 'right',
-                        grid: { display: false },
-                        ticks: {
-                            color: '#818cf8',
-                            font: { size: 10 },
-                            callback: function(val) { return val + '%'; }
                         }
                     }
                 },
@@ -770,8 +626,7 @@
         const cfLabels = {{ cashflow_data.labels | tojson }};
         const cfIncome = {{ cashflow_data.income | tojson }};
         const cfExpense = {{ cashflow_data.expense | tojson }};
-        const cfSavings = {{ cashflow_data.savings_rate | tojson }};
-        initCashflowChart(cfLabels, cfIncome, cfExpense, cfSavings);
+        initCashflowChart(cfLabels, cfIncome, cfExpense);
     });
 </script>
 {% endblock %}

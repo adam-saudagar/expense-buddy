@@ -14,6 +14,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - `tests/`: Unit tests in `tests/unit/` and integration tests in `tests/integration/`.
   - `data/`: Local storage for token caches and logs (git-ignored).
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
+- Whenever writing a method always add comment doc explaing the input and output.
 - All intra-project imports must use absolute package imports (e.g. `from src.core import config`).
 - For features, always first create a .md file to plan with the following information.
   - List of features which will be implemented with detailed explaination.

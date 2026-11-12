@@ -3,7 +3,7 @@
 This repository is an Office 365 Excel-synced expense tracking system with a Discord Bot and FastAPI HTMX Web Portal.
 
 ## 🧰 Skills
-- **`expense-buddy`** (`.kilo/skills/expense-buddy/SKILL.md`): Load this skill for every development, debugging, testing, run, or deployment task in this repository. It contains the full `src/` architecture map, run commands, Excel/Graph invariants, Discord UI limits, web perspective rules, and caching behavior.
+- **`expense-buddy`** (`.pi/skills/expense-buddy/SKILL.md`): Load this skill for every development, debugging, testing, run, or deployment task in this repository. It contains the full `src/` architecture map, run commands, Excel/Graph invariants, Discord UI limits, web perspective rules, and caching behavior.
 
 ## 📐 Code Architecture & Packaging
 - Always adhere to the modern **`src/` layout**:

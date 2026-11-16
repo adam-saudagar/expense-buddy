@@ -93,10 +93,6 @@ def test_cashflow_series_lengths_match(service):
         assert net == pytest.approx(income - expense, abs=0.01)
 
 
-# NOTE: this test is the messenger for a pre-existing bug in
-# src/web/analytics_service.py: compute_budget_overview() subtracts a None budget_left
-# whenever no Transactions row carries a numeric column-11 value, so /analytics 500s.
-# If it fails on a real workbook, fix the service, not this test.
 def test_budget_overview_reports_current_month_shape(service):
     _, transactions, _ = _admin_context(service)
     overview = compute_budget_overview(transactions)

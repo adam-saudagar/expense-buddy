@@ -5,6 +5,8 @@ against the throwaway copy: `graph_client` has no delete call, so every assertio
 here is relative to a count taken earlier in the same test.
 """
 
+import time
+
 import pytest
 
 from src.core.utils import excel_serial_to_date, get_current_date
@@ -18,7 +20,7 @@ def test_expense_row_cells(service, marker):
     before = _row_count(service)
     description = f"[TEST] expense {marker}"
     service.add_expense_transaction(get_current_date(), description, category, account, 1.23)
-    rows = service.get_table_rows("Transactions", force_refresh=True)
+    rows = _wait_for_rows(service, lambda r: len(r) == before + 1)
     assert len(rows) == before + 1
     added = [r for r in rows if len(r) > 1 and str(r[1]).strip() == description]
     assert len(added) == 1, "appended row not found exactly once"
@@ -35,7 +37,7 @@ def test_income_row_cells(service, marker):
     before = _row_count(service)
     description = f"[TEST] income {marker}"
     service.add_income_transaction(get_current_date(), description, category, account, 2.00)
-    rows = service.get_table_rows("Transactions", force_refresh=True)
+    rows = _wait_for_rows(service, lambda r: len(r) == before + 1)
     assert len(rows) == before + 1
     row = _find(rows, description)
     assert str(row[2]).strip() == "Income"
@@ -56,7 +58,7 @@ def test_transfer_row_cells(service, marker):
     service.add_transfer_transaction(
         get_current_date(), description, category, source, destination, 3.00, target_amount=target
     )
-    rows = service.get_table_rows("Transactions", force_refresh=True)
+    rows = _wait_for_rows(service, lambda r: len(r) == before + 1)
     assert len(rows) == before + 1
     row = _find(rows, description)
     assert str(row[2]).strip() == "Transfer"
@@ -82,7 +84,9 @@ def test_backdated_row_is_inserted_chronologically(service, marker):
     service.add_expense_transaction(
         excel_serial_to_date(target_serial), description, category, account, 0.50
     )
-    refreshed = service.get_table_rows("Transactions", force_refresh=True)
+    refreshed = _wait_for_rows(
+        service, lambda r: any(len(x) > 1 and str(x[1]).strip() == description for x in r)
+    )
     index = next(i for i, r in enumerate(refreshed) if len(r) > 1 and str(r[1]).strip() == description)
     assert index < len(refreshed) - 1, "row was appended instead of placed chronologically"
     assert refreshed[index][0] == target_serial
@@ -93,6 +97,23 @@ def test_appended_rows_carry_the_test_marker(service):
     rows = service.get_table_rows("Transactions", force_refresh=True)
     marked = [str(r[1]) for r in rows if len(r) > 1 and str(r[1]).startswith("[TEST]")]
     assert all(description.startswith("[TEST] ") for description in marked)
+
+
+def _wait_for_rows(service, predicate, timeout: float = 45.0, interval: float = 2.0) -> list:
+    """
+    Polls the Transactions table until an append becomes visible.
+
+    Input: the service, a predicate over the row list, and timeout/interval in seconds.
+    Output: the rows once the predicate holds, or the last read when it times out.
+    Microsoft Graph reads are not guaranteed to observe an append immediately, so a
+    single forced refresh right after a write can legitimately return the old table.
+    """
+    deadline = time.monotonic() + timeout
+    rows = service.get_table_rows("Transactions", force_refresh=True)
+    while not predicate(rows) and time.monotonic() < deadline:
+        time.sleep(interval)
+        rows = service.get_table_rows("Transactions", force_refresh=True)
+    return rows
 
 
 def _row_count(service) -> int:

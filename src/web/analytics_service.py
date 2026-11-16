@@ -126,6 +126,12 @@ def compute_budget_overview(
             budget_left = float(b_val)
             break
 
+    # A workbook whose Transactions rows have no numeric budget column leaves this None.
+    # Treat it as zero so the analytics page renders instead of raising TypeError on the
+    # subtraction below (regression: tests/test_analytics_budget.py).
+    if budget_left is None:
+        budget_left = 0.0
+
     total_spent_eur = budget_allowance - budget_left
 
     # Burn pace calculations

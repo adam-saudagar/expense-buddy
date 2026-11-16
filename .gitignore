@@ -11,3 +11,4 @@ expected_account_types.py
 data/
 *.egg-info/
 .pytest_cache/
+graphify-out/

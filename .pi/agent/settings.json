@@ -1,0 +1,20 @@
+{
+  "packages": [
+    "npm:@tsubus/pi-superpowers",
+    "npm:@tintinweb/pi-subagents",
+    "npm:context-mode",
+    "npm:graphify-pi",
+    "npm:pi-unsloth-webtools"
+  ],
+  "webSearch": {
+    "engines": ["duckduckgo", "startpage"],
+    "lightpandaFallback": false
+  },
+  "webRender": {
+    "lightpandaEnabled": true
+  },
+  "unslothWebTools": {
+    "allowPrivateAddresses": false,
+    "allowLocalFiles": false
+  }
+}

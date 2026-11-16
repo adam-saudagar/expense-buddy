@@ -28,3 +28,9 @@ dev = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*", "tests*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+pythonpath = ["."]
+markers = ["write: appends rows to the test workbook"]

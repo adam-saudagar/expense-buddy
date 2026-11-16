@@ -31,6 +31,49 @@ def test_blank_value_is_treated_as_unset(tmp_path):
     assert load_test_path({}, tmp_path / "missing.env.test") is None
 
 
+def test_dotenv_value_may_be_double_quoted(tmp_path):
+    dotenv = tmp_path / ".env.test"
+    dotenv.write_text('TEST_EXCEL_FILE_PATH="from-file.xlsx"\n')
+    assert load_test_path({}, dotenv) == "from-file.xlsx"
+
+
+def test_dotenv_value_may_be_single_quoted(tmp_path):
+    dotenv = tmp_path / ".env.test"
+    dotenv.write_text("TEST_EXCEL_FILE_PATH='from-file.xlsx'\n")
+    assert load_test_path({}, dotenv) == "from-file.xlsx"
+
+
+def test_dotenv_value_ignores_trailing_comment(tmp_path):
+    dotenv = tmp_path / ".env.test"
+    dotenv.write_text("TEST_EXCEL_FILE_PATH=from-file.xlsx  # throwaway copy\n")
+    assert load_test_path({}, dotenv) == "from-file.xlsx"
+
+
+def test_dotenv_export_prefix_is_accepted(tmp_path):
+    dotenv = tmp_path / ".env.test"
+    dotenv.write_text("export TEST_EXCEL_FILE_PATH=from-file.xlsx\n")
+    assert load_test_path({}, dotenv) == "from-file.xlsx"
+
+
+def test_dotenv_duplicate_keys_use_the_last_value(tmp_path):
+    dotenv = tmp_path / ".env.test"
+    dotenv.write_text("TEST_EXCEL_FILE_PATH=first.xlsx\nTEST_EXCEL_FILE_PATH=second.xlsx\n")
+    assert load_test_path({}, dotenv) == "second.xlsx"
+
+
+@pytest.mark.parametrize("body", [
+    'TEST_EXCEL_FILE_PATH="Expenses.xlsx"\n',
+    "TEST_EXCEL_FILE_PATH='Expenses.xlsx'\n",
+    "TEST_EXCEL_FILE_PATH=Expenses.xlsx  # same file as production\n",
+])
+def test_quoted_or_commented_production_path_still_trips_the_guard(tmp_path, body):
+    dotenv = tmp_path / ".env.test"
+    dotenv.write_text(body)
+    path = load_test_path({}, dotenv)
+    with pytest.raises(ProductionWorkbookError):
+        ensure_not_production(path, "Documents/Expenses.xlsx")
+
+
 def test_skip_reason_names_the_env_var():
     assert SKIP_UNSET == "set TEST_EXCEL_FILE_PATH in .env.test to run integration tests"
     assert "python -m src.bot.main" in SKIP_AUTH

@@ -45,20 +45,46 @@ def _read_dotenv_value(dotenv_path: Path, key: str) -> Optional[str]:
     Reads a single key from a dotenv-style file.
 
     Input: the file path and the exact key name to look for.
-    Output: the raw (unstripped) value, or None when the file or key is missing.
+    Output: the cleaned value (quotes and trailing comments removed), or None when
+    the file or key is missing. Accepts a leading `export` and, like python-dotenv,
+    lets the last duplicate win. Cleaning matters for safety: an uncleaned quoted
+    value would not match the production path and would slip past the guard.
     """
     try:
         lines = dotenv_path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
+    found: Optional[str] = None
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         name, _, value = stripped.partition("=")
-        if name.strip() == key:
-            return value
-    return None
+        name = name.strip()
+        if name.startswith("export "):
+            name = name[len("export "):].strip()
+        if name == key:
+            found = _clean_dotenv_value(value)
+    return found
+
+
+def _clean_dotenv_value(raw: str) -> str:
+    """
+    Normalizes a dotenv value.
+
+    Input: the raw text after the first `=`.
+    Output: the value with surrounding whitespace, a trailing ` #` comment, and
+    matching single or double quotes removed.
+    """
+    value = raw.strip()
+    for marker in (" #", "\t#"):
+        index = value.find(marker)
+        if index != -1:
+            value = value[:index].strip()
+            break
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1].strip()
+    return value
 
 
 def ensure_not_production(test_path: str, production_path: str) -> None:

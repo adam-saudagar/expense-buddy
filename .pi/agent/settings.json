@@ -1,4 +1,6 @@
 {
+  "defaultProvider": "openrouter",
+  "defaultModel": "~deepseek/deepseek-flash-latest",
   "packages": [
     "npm:@tsubus/pi-superpowers",
     "npm:@tintinweb/pi-subagents",

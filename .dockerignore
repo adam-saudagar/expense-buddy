@@ -9,6 +9,6 @@ __pycache__/
 *.log
 .DS_Store
 .env
+.env.test
 data/
-expected_account_types.py
 

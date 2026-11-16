@@ -4,10 +4,10 @@ __pycache__/
 *.pyo
 *.pyd
 .env
+.env.test
 *.log
 .DS_Store
 *.bin
-expected_account_types.py
 data/
 *.egg-info/
 .pytest_cache/

@@ -59,15 +59,15 @@ expense-buddy/
 │       │   └── dashboard.py          # / dashboard & /partials/accounts, /partials/transactions
 │       └── templates/                # Jinja2 HTML templates & partials
 │
-└── tests/                            # Test suite
-    ├── conftest.py                   # Sys.path configuration
-    ├── unit/                         # Fast isolated unit tests
-    │   ├── test_formatting.py        # Currency symbols and numbers
-    │   ├── test_utils.py             # Date parsing & Excel serial conversion
-    │   └── test_web_helpers.py       # Currency totals & transaction pagination
-    └── integration/                  # Live OneDrive / Excel workbook verification
-        ├── test_excel.py             # Microsoft Graph connection & table discovery
-        └── test_account_types.py     # Live account classification test
+└── tests/                            # pytest integration suite (workbook copy only)
+    ├── conftest.py                   # Fixtures: workbook_path, service, marker
+    ├── workbook_path.py              # Path resolution + production-workbook guard
+    ├── test_harness.py               # Guard/resolver tests (no credentials needed)
+    └── integration/                  # Live Microsoft Graph / Excel verification
+        ├── test_workbook_contract.py # Tables, column positions, categories, rates
+        ├── test_classification.py    # One classification per account, perspective flags
+        ├── test_web_reads.py         # Totals/analytics reconcile against the workbook
+        └── test_write_paths.py       # Expense/income/transfer appends (marked `write`)
 ```
 
 ---
@@ -96,21 +96,24 @@ expense-buddy/
   .venv/bin/pip install -r requirements.txt
   ```
 
-### 2. Running Unit Tests
-Always run unit tests before and after making code changes:
+### 2. Running the Integration Test Suite
+Run the suite before and after making code changes:
 ```bash
-.venv/bin/python3 -m unittest discover -s tests/unit
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python3 -m pytest
+.venv/bin/python3 -m pytest -m "not write"   # read-only subset
 ```
 
-### 3. Testing Live Excel & Account Classifications
-To verify Microsoft Graph connection, OneDrive workbook discovery, and table classifications:
+### 3. Test Workbook Setup & Safety Guarantees
+The suite runs against a throwaway copy of the workbook, never the production one:
 ```bash
-# Verify Microsoft Graph connection & tables (always specify PYTHONPATH=.)
-PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
-
-# Verify live account classifications (Current, Receivable, Payable, Saving)
-PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
+cp .env.test.example .env.test   # then set TEST_EXCEL_FILE_PATH to the copy
 ```
+- Duplicate the live `.xlsx` in OneDrive once and keep all tables. The filename **must differ** from `EXCEL_FILE_PATH`.
+- The guard in `tests/workbook_path.py` aborts the session (`pytest.exit`) when the test path equals the production path **or** shares its filename — `clean_onedrive_path` leaves folder prefixes in place, so filename comparison is what catches `/Documents/Expenses.xlsx` vs `Expenses.xlsx`.
+- No `.env.test` → every integration test skips with `set TEST_EXCEL_FILE_PATH in .env.test to run integration tests`. A skipped run is **not** a pass.
+- Expired MSAL cache → skip with an instruction to run `python -m src.bot.main` once; the suite never starts a device login.
+- `@pytest.mark.write` tests append `[TEST] <marker>` rows to the copy. `graph_client` has no delete call, so they persist for manual cleanup in Excel.
 
 ### 4. Running the Discord Bot Locally
 ```bash

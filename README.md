@@ -60,9 +60,9 @@ expense-buddy/
 │       │   ├── auth.py       # Login & logout endpoints
 │       │   └── dashboard.py  # Dashboard view & HTMX partial endpoints
 │       └── templates/        # Jinja2 HTML templates & partials
-└── tests/                    # Unit and integration test suite
-    ├── unit/                 # Fast unit tests (formatting, date parsing, path utils)
-    └── integration/          # Live OneDrive/Excel verification tests
+└── tests/                    # pytest integration suite (live workbook copy)
+    ├── workbook_path.py      # Test-workbook resolution & production guard
+    └── integration/          # Contract, classification, web & write-path tests
 ```
 
 ---
@@ -157,15 +157,17 @@ EXCEL_FILE_PATH=test/test.xlsx
 
 ### 5. Verify Excel Connection
 
-Run the verification test before starting the bot:
+Run the integration suite before starting the bot:
 
 ```bash
-.venv/bin/python tests/integration/test_excel.py
+.venv/bin/pip install -r requirements-dev.txt
+cp .env.test.example .env.test   # duplicate the live workbook in OneDrive, keep the tables
+.venv/bin/python3 -m pytest -m "not write"
 ```
 
-- If running for the first time, it will prompt you with a one-time login link (`https://login.microsoft.com/device`) and code.
-- Approve the access in your browser.
-- The script will test your credentials, discover all tables in your workbook, and verify that `ExpenseCategory`, `Accounts`, and `Transactions` are accessible.
+- Duplicate your live workbook once and point `TEST_EXCEL_FILE_PATH` at the copy. Its filename must differ from the production workbook, otherwise the suite aborts.
+- If running for the first time, start the bot once (`python -m src.bot.main`) and approve the one-time device login (`https://login.microsoft.com/device`); the suite reuses `data/.msal_token_cache.bin`.
+- The suite verifies your credentials, discovers every table, and checks that `ExpenseCategory`, `Accounts`, `Transactions` and the classification tables are intact.
 
 ---
 

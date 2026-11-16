@@ -27,15 +27,15 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
 - When fixing a bug, always first explain what is the cause of the bug, which part of the code effects and propose multiple solutions for it, make the changes only after a solution has been approved.
 
 ## 🧪 Testing & Validation
-- Run unit tests after modifying formatting, date parsing, or web helpers:
+- Run the integration suite after modifying formatting, date parsing, web helpers, or any Graph/Excel logic:
   ```bash
-  .venv/bin/python3 -m unittest discover -s tests/unit
+  .venv/bin/pip install -r requirements-dev.txt
+  cp .env.test.example .env.test   # then set TEST_EXCEL_FILE_PATH to a throwaway workbook copy
+  .venv/bin/python3 -m pytest
+  .venv/bin/python3 -m pytest -m "not write"   # read-only subset
   ```
-- Before pushing changes to Graph API or Excel logic, verify against the live workbook (using `PYTHONPATH=.`):
-  ```bash
-  PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
-  PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
-  ```
+- **The suite never touches the production workbook.** It runs against a throwaway copy named in `TEST_EXCEL_FILE_PATH`. If that path resolves to `EXCEL_FILE_PATH` (same path or same filename) the whole session aborts with `pytest.exit`. Writes append `[TEST]`-labelled rows to the copy only; `graph_client` has no delete call, so they stay there for manual cleanup.
+- **No test workbook configured → the suite skips, not fails.** Skipped runs report `set TEST_EXCEL_FILE_PATH in .env.test to run integration tests`. Never report a skipped run as a pass. An expired MSAL token skips with an instruction to run the bot once, since the suite never prompts for login.
 - Don't write tests unless specified to write.
 - **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into unit tests or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
 

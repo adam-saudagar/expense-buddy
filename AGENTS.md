@@ -11,7 +11,6 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - `src/services/`: MSAL authentication, Microsoft Graph HTTP client, and Excel workbook service facade.
   - `src/bot/`: Discord Bot client, cogs, and UI components.
   - `src/web/`: FastAPI app, routers (`routes/auth.py`, `routes/dashboard.py`), templates, and helpers.
-  - `tests/`: Unit tests in `tests/unit/` and integration tests in `tests/integration/`.
   - `data/`: Local storage for token caches and logs (git-ignored).
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
 - Whenever writing a method always add comment doc explaing the input and output.
@@ -27,16 +26,9 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
 - When fixing a bug, always first explain what is the cause of the bug, which part of the code effects and propose multiple solutions for it, make the changes only after a solution has been approved.
 
 ## 🧪 Testing & Validation
-- Run unit tests after modifying formatting, date parsing, or web helpers:
-  ```bash
-  .venv/bin/python3 -m unittest discover -s tests/unit
-  ```
-- Before pushing changes to Graph API or Excel logic, verify against the live workbook (using `PYTHONPATH=.`):
-  ```bash
-  PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
-  PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
-  ```
-- Don't write tests unless specified to write.
+- There is **no automated test suite** in this repository. Do not add one, and do not write tests, unless explicitly asked.
+- Verify changes by running the affected surface instead (see the run commands in the `expense-buddy` skill): start the bot or the web portal, or exercise the code path in a `.venv/bin/python3` REPL.
+- Graph/Excel changes are verified against the live workbook, which requires the OneDrive credentials in `.env` — check the `/dashboard` accounts grid and one write path, not a fixture.
 - **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into unit tests or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
 
 ## 🤖 Discord Bot Guidelines

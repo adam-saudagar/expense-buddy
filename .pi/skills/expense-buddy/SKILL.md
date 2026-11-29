@@ -28,9 +28,6 @@ src/bot/           main.py · cogs/{setup,transactions,sync,settings}.py
 src/web/           app.py · deps.py · helpers.py · templates.py · analytics_service.py
                    routes/{auth,dashboard,analytics}.py
                    templates/{base,dashboard,analytics,login}.html · templates/partials/
-tests/unit/        test_formatting · test_utils · test_web_helpers · test_settings
-                   test_recent_accounts · test_analytics
-tests/integration/ test_excel.py · test_account_types.py   (live workbook)
 data/              .msal_token_cache.bin · settings.json · bot.log   (git-ignored)
 ```
 
@@ -43,15 +40,6 @@ data/              .msal_token_cache.bin · settings.json · bot.log   (git-igno
 ```bash
 # Dependencies
 .venv/bin/pip install -r requirements.txt
-
-# Unit tests (run before and after changes)
-.venv/bin/python3 -m unittest discover -s tests/unit
-
-# Live workbook: Graph connection + table discovery
-PYTHONPATH=. .venv/bin/python3 tests/integration/test_excel.py
-
-# Live workbook: account classifications (Current, Receivable, Payable, Saving)
-PYTHONPATH=. .venv/bin/python3 tests/integration/test_account_types.py
 
 # Discord bot (logs to data/bot.log and stdout)
 .venv/bin/python3 -m src.bot.main

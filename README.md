@@ -51,18 +51,15 @@ expense-buddy/
 │   │       ├── expense_view.py
 │   │       ├── income_view.py
 │   │       └── transfer_view.py
-│   └── web/                  # FastAPI & HTMX Web Viewer Portal
-│       ├── app.py            # FastAPI application factory & router inclusion
-│       ├── deps.py           # Shared service dependencies
-│       ├── helpers.py        # Currency totals & transaction filtering logic
-│       ├── templates.py      # Jinja2 template setup & custom filters
-│       ├── routes/           # Modular route handlers
-│       │   ├── auth.py       # Login & logout endpoints
-│       │   └── dashboard.py  # Dashboard view & HTMX partial endpoints
-│       └── templates/        # Jinja2 HTML templates & partials
-└── tests/                    # Unit and integration test suite
-    ├── unit/                 # Fast unit tests (formatting, date parsing, path utils)
-    └── integration/          # Live OneDrive/Excel verification tests
+    └── web/                  # FastAPI & HTMX Web Viewer Portal
+        ├── app.py            # FastAPI application factory & router inclusion
+        ├── deps.py           # Shared service dependencies
+        ├── helpers.py        # Currency totals & transaction filtering logic
+        ├── templates.py      # Jinja2 template setup & custom filters
+        ├── routes/           # Modular route handlers
+        │   ├── auth.py       # Login & logout endpoints
+        │   └── dashboard.py  # Dashboard view & HTMX partial endpoints
+        └── templates/        # Jinja2 HTML templates & partials
 ```
 
 ---
@@ -155,17 +152,13 @@ EXCEL_FILE_PATH=test/test.xlsx
 
 ---
 
-### 5. Verify Excel Connection
+### 5. Authenticate & Verify Excel Connection
 
-Run the verification test before starting the bot:
+Authentication happens from inside Discord, so start the bot first (step 6), then run `/setup`:
 
-```bash
-.venv/bin/python tests/integration/test_excel.py
-```
-
-- If running for the first time, it will prompt you with a one-time login link (`https://login.microsoft.com/device`) and code.
-- Approve the access in your browser.
-- The script will test your credentials, discover all tables in your workbook, and verify that `ExpenseCategory`, `Accounts`, and `Transactions` are accessible.
+- `/setup` opens a one-time Microsoft login link (`https://microsoft.com/devicelogin`) with a code.
+- Approve the access in your browser. The token is cached to `data/.msal_token_cache.bin`, so this is a one-time step.
+- Verify the workbook by running `/sync` and opening an `/expense` dropdown — if the categories and accounts populate, `ExpenseCategory`, `Accounts`, and `Transactions` are all readable.
 
 ---
 

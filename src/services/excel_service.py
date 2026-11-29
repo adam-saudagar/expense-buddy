@@ -323,6 +323,8 @@ class ExcelService:
         if not force_refresh and self._account_types_cache is not None:
             return self._account_types_cache
 
+        # Table names are f"{col}Table" against the live workbook. "Recievable" is the
+        # workbook's actual spelling (not a typo) — correcting it breaks classification.
         column_to_account_type = {
             "Current": "current",
             "Recievable": "recievable",
@@ -535,7 +537,14 @@ class ExcelService:
             return []
 
     def refresh_cache(self):
-        """Forces refreshing all category and account caches from the live workbook."""
+        """Forces refreshing category, account, currency and exchange-rate caches from the live workbook.
+
+        Input: none.
+        Output: none (mutates caches in place).
+
+        Deliberately does not clear _account_types_cache or _columns_cache: editing the
+        classification tables or table columns in Excel needs a process restart to show up.
+        """
         self._table_rows_cache.clear()
         self.get_categories(force_refresh=True)
         self.get_income_categories(force_refresh=True)

@@ -21,6 +21,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - **Record the chosen approach in the issue before writing code.** Don't start implementation until an approval is given.
   - ONLY implement in steps and wait until the previous step is verified before moving to next steps.
   - Labels: priority is `must-fix`, `should-fix` or `nice-to-have`; type is `security`, `refactor` or `needs-verification`.
+- **Cite code with a permalink, never a bare line number.** In issues, pull requests and review comments, link code as `[src/core/config.py:27](https://github.com/adam-saudagar/expense-buddy/blob/<full-sha>/src/core/config.py#L27)`; ranges use `#L8-L14`. Always use the full 40-character commit SHA of the commit the finding was written against, so the reference stays correct after the code changes. Gitignored files such as `.env` cannot be linked — name them in prose instead.
 
 ## 🧪 Testing & Validation
 - There is **no automated test suite** in this repository. Do not add one, and do not write tests, unless explicitly asked.

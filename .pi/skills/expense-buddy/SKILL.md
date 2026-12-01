@@ -14,7 +14,7 @@ Personal finance system with three surfaces:
 2. **Web portal** (`FastAPI` + `Jinja2` + `HTMX`): perspective-aware dashboard with account scoping, analytics, and debounced live search.
 3. **Excel sync** (`Microsoft Graph` + `MSAL`): reads and writes transactions chronologically into OneDrive workbooks.
 
-Repo rules (src/ layout, absolute imports, plan-before-implement, root-cause-before-fix, no unsolicited tests, `asyncio.to_thread` for Excel/Graph, modular routes, privacy fixtures) live in `AGENTS.md`, which is always loaded. This runbook covers only what `AGENTS.md` does not.
+Repo rules (src/ layout, absolute imports, a GitHub issue before implementation, root cause before fix, no unsolicited tests, `asyncio.to_thread` for Excel/Graph, modular routes, privacy fixtures) live in `AGENTS.md`, which is always loaded. This runbook covers only what `AGENTS.md` does not.
 
 ---
 

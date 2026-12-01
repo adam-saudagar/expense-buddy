@@ -15,21 +15,18 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
 - Whenever writing a method always add comment doc explaing the input and output.
 - All intra-project imports must use absolute package imports (e.g. `from src.core import config`).
-- For features, always first create a .md file to plan with the following information.
-  - List of features which will be implemented with detailed explaination.
-  - What modules and files will be created/changed.
-  - The purpose of each module and file.
-  - How the data will flow between them.
-  - Divide the implementation in multiple steps, and provide detailed plan for each step.
-  - Don't start the implementation until an approval is given.
+- **Track work as GitHub issues**, not as plan files in the repository. Open one with `gh issue create` before changing behaviour. Each issue states:
+  - **Features**: what will be implemented and why, which modules and files are created or changed, the purpose of each, how data flows between them, and the implementation divided into steps.
+  - **Bugs**: the root cause, which part of the code is affected, and 2–3 proposed solutions with their trade-offs.
+  - **Record the chosen approach in the issue before writing code.** Don't start implementation until an approval is given.
   - ONLY implement in steps and wait until the previous step is verified before moving to next steps.
-- When fixing a bug, always first explain what is the cause of the bug, which part of the code effects and propose multiple solutions for it, make the changes only after a solution has been approved.
+  - Labels: priority is `must-fix`, `should-fix` or `nice-to-have`; type is `security`, `refactor` or `needs-verification`.
 
 ## 🧪 Testing & Validation
 - There is **no automated test suite** in this repository. Do not add one, and do not write tests, unless explicitly asked.
 - Verify changes by running the affected surface instead (see the run commands in the `expense-buddy` skill): start the bot or the web portal, or exercise the code path in a `.venv/bin/python3` REPL.
 - Graph/Excel changes are verified against the live workbook, which requires the OneDrive credentials in `.env` — check the `/dashboard` accounts grid and one write path, not a fixture.
-- **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into unit tests or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
+- **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into code, tests, or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
 
 ## 🤖 Discord Bot Guidelines
 - Respect Discord's strict limits:

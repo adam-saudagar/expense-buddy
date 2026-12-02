@@ -91,6 +91,11 @@ def compute_budget_overview(
     """
     Computes current remaining budget, month spend to date, burn rate pace,
     and projected month-end forecast in EUR.
+
+    Input: transactions for the viewer and an optional 'YYYY-MM-DD' reference date
+    (defaults to the configured timezone's today).
+    Output: dict of budget KPIs. 'has_budget' is False when no transaction carries a
+    budget_left value yet, in which case every figure is 0.0 and status is 'none'.
     """
     today = datetime.strptime(current_date_str or get_current_date(), "%Y-%m-%d").date()
     cur_month_str = today.strftime("%Y-%m")
@@ -126,6 +131,11 @@ def compute_budget_overview(
             budget_left = float(b_val)
             break
 
+    # No budget_left anywhere means the sheet has no budget for this month yet.
+    # Default it so the arithmetic below cannot raise TypeError on a fresh month.
+    has_budget = budget_left is not None
+    budget_left = budget_left if has_budget else 0.0
+
     total_spent_eur = budget_allowance - budget_left
 
     # Burn pace calculations
@@ -139,7 +149,11 @@ def compute_budget_overview(
     runway_days = round(budget_left / daily_burn_pace, 1) if daily_burn_pace > 0 and budget_left > 0 else 0.0
 
     # Status indicator
-    if budget_left < 0:
+    if not has_budget:
+        status = "none"
+        status_label = "No Budget Set"
+        status_color = "neutral"
+    elif budget_left < 0:
         status = "danger"
         status_label = "Budget Exceeded"
         status_color = "rose"
@@ -153,6 +167,7 @@ def compute_budget_overview(
         status_color = "emerald"
 
     return {
+        "has_budget": has_budget,
         "budget_allowance": round(budget_allowance, 2),
         "total_spent_eur": round(total_spent_eur, 2),
         "budget_left": round(budget_left, 2),

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.core import config
+from src.core.money import is_zero, parse_balance
 from src.core.utils import (
     EXCEL_EPOCH,
     clean_onedrive_path,
@@ -139,33 +140,14 @@ class ExcelService:
             return self._transfer_categories_cache or []
 
     @staticmethod
-    def _parse_balance(value: Any) -> Optional[float]:
-        """
-        Converts a raw Accounts balance cell into a numeric balance.
-        Input: value from the Accounts 'Current Balance' column.
-        Output: float balance, or None when the value is missing or non-numeric.
-        """
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            cleaned = value.strip()
-            if not cleaned:
-                return None
-            try:
-                return float(cleaned)
-            except ValueError:
-                return None
-        return None
-
-    @staticmethod
     def _is_settled(value: Any) -> bool:
         """
         Determines whether an account balance is effectively zero.
         Input: raw Accounts 'Current Balance' cell.
-        Output: True when the balance is a valid number within ±0.001 of zero.
+        Output: True when the balance is a readable number within MONEY_EPSILON of zero;
+        an empty cell counts as zero, an unreadable cell never does.
         """
-        balance = ExcelService._parse_balance(value)
-        return balance is not None and abs(balance) < 0.001
+        return is_zero(parse_balance(value))
 
     def get_accounts(self, force_refresh: bool = False) -> List[str]:
         """
@@ -359,8 +341,10 @@ class ExcelService:
                 if is_admin or (viewer_field == clean_user):
                     acc_name = str(r[0]).strip()
                     acc_type = account_types.get(acc_name.lower(), "current")
-                    raw_bal = r[5] if len(r) > 5 else 0.0
-                    balance = float(raw_bal) if isinstance(raw_bal, (int, float)) else 0.0
+                    raw_bal = r[5] if len(r) > 5 else None
+                    parsed_balance = parse_balance(raw_bal)
+                    balance_known = parsed_balance is not None
+                    balance = parsed_balance if balance_known else 0.0
 
                     if is_admin:
                         is_positive_good = True
@@ -369,7 +353,10 @@ class ExcelService:
                         # positive = owed to the admin, negative = credit/overpaid.
                         is_positive_good = acc_type not in ("recievable", "payable")
 
-                    if abs(balance) < 0.001:
+                    if not balance_known:
+                        color = "amber"
+                        status_label = "Unreadable"
+                    elif is_zero(balance):
                         color = "neutral"
                         status_label = "Settled"
                     elif balance > 0:
@@ -404,6 +391,7 @@ class ExcelService:
                         "total_in": float(r[3]) if len(r) > 3 and isinstance(r[3], (int, float)) else 0.0,
                         "total_out": float(r[4]) if len(r) > 4 and isinstance(r[4], (int, float)) else 0.0,
                         "current_balance": balance,
+                        "balance_known": balance_known,
                         "description": str(r[6]).strip() if len(r) > 6 and r[6] else "",
                         "account_type": acc_type,
                         "is_positive_good": is_positive_good,

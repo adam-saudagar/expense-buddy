@@ -85,16 +85,16 @@ def filter_and_paginate_transactions(
         acc_lower = account.strip().lower()
         filtered = [
             tx for tx in filtered
-            if tx.get("viewer_account", "").lower() == acc_lower or acc_lower in tx.get("display_account", "").lower()
+            if tx.viewer_account.lower() == acc_lower or acc_lower in tx.display_account.lower()
         ]
     if direction and direction.strip():
         dir_lower = direction.strip().lower()
-        filtered = [tx for tx in filtered if tx.get("direction", "").lower() == dir_lower]
+        filtered = [tx for tx in filtered if tx.direction.lower() == dir_lower]
     if q and q.strip():
         search_terms = q.strip().lower().split()
 
         def matches(tx):
-            content = f"{tx.get('description', '')} {tx.get('category', '')} {tx.get('date', '')} {tx.get('display_account', '')}".lower()
+            content = f"{tx.description} {tx.category} {tx.date} {tx.display_account}".lower()
             return all(term in content for term in search_terms)
 
         filtered = [tx for tx in filtered if matches(tx)]

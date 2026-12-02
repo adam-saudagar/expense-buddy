@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from src.models.transaction import TransactionKind
 from src.web.deps import excel_service
 from src.web.templates import templates
 from src.web.analytics_service import (
@@ -38,7 +39,7 @@ async def analytics_page(
     # Extract unique months for quick selector pills
     unique_months = set()
     for tx in transactions:
-        d = tx.get("date", "")
+        d = tx.date
         if len(d) >= 7 and d[:4].isdigit():
             unique_months.add(d[:7])
     sorted_months = sorted(unique_months, reverse=True)
@@ -91,18 +92,18 @@ async def partial_category_transactions(
 
     filtered = []
     for tx in transactions:
-        if tx.get("type", "").lower() != "expense":
+        if tx.kind is not TransactionKind.EXPENSE:
             continue
-        if tx.get("category", "").strip().lower() != cat_clean:
+        if tx.category.strip().lower() != cat_clean:
             continue
-        d = tx.get("date", "")
+        d = tx.date
         if eff_start and d < eff_start:
             continue
         if eff_end and d > eff_end:
             continue
         filtered.append(tx)
 
-    total_cat_eur = sum(float(tx.get("amount_eur", 0.0) or 0.0) for tx in filtered)
+    total_cat_eur = sum(float(tx.amount_eur or 0.0) for tx in filtered)
     date_label = f" ({eff_start} to {eff_end})" if eff_start else " (All Time)"
 
     return templates.TemplateResponse(
@@ -132,17 +133,17 @@ async def partial_date_transactions(
     transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
 
     target_date = date.strip()
-    filtered = [tx for tx in transactions if tx.get("date", "").strip() == target_date]
+    filtered = [tx for tx in transactions if tx.date.strip() == target_date]
 
     total_day_expense = sum(
-        float(tx.get("amount_eur", 0.0) or 0.0)
+        float(tx.amount_eur or 0.0)
         for tx in filtered
-        if tx.get("type", "").lower() == "expense"
+        if tx.kind is TransactionKind.EXPENSE
     )
     total_day_income = sum(
-        float(tx.get("amount_eur", 0.0) or 0.0)
+        float(tx.amount_eur or 0.0)
         for tx in filtered
-        if tx.get("type", "").lower() == "income"
+        if tx.kind is TransactionKind.INCOME
     )
 
     return templates.TemplateResponse(

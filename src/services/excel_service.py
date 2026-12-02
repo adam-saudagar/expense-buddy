@@ -12,6 +12,10 @@ from src.core.utils import (
     parse_date_input,
     parse_serial_date,
 )
+from src.models.account import AccountKind
+from src.models.columns import ACCOUNTS
+from src.models.perspective import Perspective, TransactionView
+from src.models.transaction import Transaction
 from src.services.graph_client import GraphClient
 from src.services.msal_auth import MsalAuthManager
 
@@ -409,117 +413,50 @@ class ExcelService:
         account_names: List[str],
         is_admin: bool = False,
         force_refresh: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> List[TransactionView]:
+        """
+        Retrieves the transactions touching any of the given accounts.
+        Input: account names this viewer may see, whether they are the admin, and
+        whether to bypass the row cache.
+        Output: TransactionView rows newest-first, with hidden sides masked, direction
+        and label resolved for this perspective, and amounts converted to EUR.
+        """
         acc_set = {a.strip().lower() for a in account_names}
-        account_currency_map: Dict[str, str] = {}
-        for acc in self.get_table_rows("Accounts", force_refresh=force_refresh):
-            if acc and str(acc[0]).strip():
-                acc_name = str(acc[0]).strip().lower()
-                curr = str(acc[1]).strip() if len(acc) > 1 and acc[1] else "EUR"
-                account_currency_map[acc_name] = curr
-
-        account_types = self.get_account_types(force_refresh=force_refresh)
-        exchange_rates = self.get_exchange_rates(force_refresh=force_refresh)
+        perspective = Perspective.ADMIN if is_admin else Perspective.VIEWER
 
         try:
-            rows = self.get_table_rows("Transactions", force_refresh=force_refresh)
-            matched = []
-            for r in rows:
-                if len(r) < 7:
+            account_currency_map: Dict[str, str] = {}
+            for row in self.get_table_rows("Accounts", force_refresh=force_refresh):
+                name = str(row[ACCOUNTS["name"]]).strip().lower() if row else ""
+                if name:
+                    currency = row[ACCOUNTS["currency"]] if len(row) > ACCOUNTS["currency"] else None
+                    account_currency_map[name] = str(currency).strip() if currency else "EUR"
+
+            kinds = {
+                name: AccountKind(value)
+                for name, value in self.get_account_types(force_refresh=force_refresh).items()
+            }
+            rates = self.get_exchange_rates(force_refresh=force_refresh)
+
+            views: List[TransactionView] = []
+            for values in self.get_table_rows("Transactions", force_refresh=force_refresh):
+                tx = Transaction.from_row(values)
+                if tx is None:
+                    logger.warning("Skipping Transactions row with no readable date")
                     continue
-                from_acc = str(r[4]).strip() if len(r) > 4 and r[4] else ""
-                to_acc = str(r[5]).strip() if len(r) > 5 and r[5] else ""
 
-                is_from = from_acc.lower() in acc_set
-                is_to = to_acc.lower() in acc_set
-
+                is_from = tx.from_account.lower() in acc_set
+                is_to = tx.to_account.lower() in acc_set
                 if not (is_from or is_to):
                     continue
 
-                # Format date
-                s = r[0]
-                if isinstance(s, (int, float)):
-                    date_str = excel_serial_to_date(s)
-                else:
-                    date_str = str(s).strip()
+                # The currency of the account this viewer paid from or was paid into.
+                currency_account = tx.from_account if (not is_to or is_from) else tx.to_account
+                currency = account_currency_map.get(currency_account.lower(), "EUR")
+                views.append(perspective.view(tx, kinds, is_from, is_to, currency, rates))
 
-                amount = float(r[6]) if isinstance(r[6], (int, float)) else 0.0
-                target_amount = float(r[7]) if len(r) > 7 and isinstance(r[7], (int, float)) else amount
-
-                if is_from and is_to:
-                    direction = "transfer"
-                    tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
-                    display_amount = amount
-                    display_account = f"{from_acc} ➔ {to_acc}"
-                    viewer_account = from_acc
-                elif is_to:
-                    viewer_account = to_acc
-                    tx_currency = account_currency_map.get(to_acc.lower(), "EUR")
-                    display_amount = target_amount if target_amount > 0 else amount
-
-                    to_acc_type = account_types.get(to_acc.lower(), "current")
-                    if to_acc_type in ("recievable", "payable") and not is_admin:
-                        direction = "outgoing"
-                    else:
-                        direction = "incoming"
-
-                    if not is_admin:
-                        display_account = to_acc
-                    else:
-                        display_account = f"{from_acc} ➔ {to_acc}" if from_acc and from_acc != "-" else to_acc
-                else:
-                    viewer_account = from_acc
-                    tx_currency = account_currency_map.get(from_acc.lower(), "EUR")
-                    display_amount = amount
-
-                    from_acc_type = account_types.get(from_acc.lower(), "current")
-                    if from_acc_type in ("recievable", "payable") and not is_admin:
-                        direction = "incoming"
-                    else:
-                        direction = "outgoing"
-
-                    if not is_admin:
-                        display_account = from_acc
-                    else:
-                        display_account = f"{from_acc} ➔ {to_acc}" if to_acc and to_acc != "-" else from_acc
-
-                desc = str(r[1]).strip() if r[1] else (str(r[3]).strip() if len(r) > 3 and r[3] else "Transaction")
-                tx_type = str(r[2]).strip() if r[2] else "Expense"
-
-                # Calculate normalized amount in EUR
-                # Excel column index 17 ('Expense in EUR2') can be used for expenses if populated
-                raw_eur = r[17] if len(r) > 17 else None
-                if tx_type.lower() == "expense" and isinstance(raw_eur, (int, float)) and raw_eur > 0:
-                    amount_eur = float(raw_eur)
-                else:
-                    curr_rate = exchange_rates.get(tx_currency.upper(), 1.0)
-                    amount_eur = display_amount / curr_rate if curr_rate > 0 else display_amount
-
-                budget_left = float(r[11]) if len(r) > 11 and isinstance(r[11], (int, float)) else None
-                budget_allowance = float(r[18]) if len(r) > 18 and isinstance(r[18], (int, float)) else None
-                serial_date = int(s) if isinstance(s, (int, float)) else None
-
-                matched.append({
-                    "date": date_str,
-                    "serial_date": serial_date,
-                    "description": desc,
-                    "type": tx_type,
-                    "category": str(r[3]).strip() if r[3] else "General",
-                    "from_account": from_acc if (is_admin or is_from) else "—",
-                    "to_account": to_acc if (is_admin or is_to) else "—",
-                    "display_account": display_account,
-                    "viewer_account": viewer_account,
-                    "amount": display_amount,
-                    "target_amount": target_amount,
-                    "currency": tx_currency,
-                    "amount_eur": round(amount_eur, 2),
-                    "direction": direction,
-                    "budget_left": budget_left,
-                    "budget_allowance": budget_allowance,
-                })
-
-            matched.reverse()
-            return matched
+            views.reverse()
+            return views
         except Exception as e:
             logger.error("Failed to fetch viewer transactions: %s", e)
             return []

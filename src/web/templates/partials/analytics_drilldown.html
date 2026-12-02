@@ -46,9 +46,9 @@
                     </td>
                     <td class="py-2.5 px-3 text-slate-400 truncate max-w-[160px]">{{ tx.display_account }}</td>
                     <td class="py-2.5 px-3">
-                        {% if tx.type|lower == 'expense' %}
+                        {% if tx.kind.value == 'expense' %}
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">Expense</span>
-                        {% elif tx.type|lower == 'income' %}
+                        {% elif tx.kind.value == 'income' %}
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Income</span>
                         {% else %}
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Transfer</span>

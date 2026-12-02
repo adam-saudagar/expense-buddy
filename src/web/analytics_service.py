@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.money import is_zero
 from src.core.utils import get_current_date
+from src.models.transaction import TransactionKind
 
 
 def normalize_to_eur(amount: float, currency: str, rates: Dict[str, float]) -> float:
@@ -107,7 +108,7 @@ def compute_budget_overview(
     # Filter transactions for current month
     cur_month_txs = [
         tx for tx in transactions
-        if tx.get("date", "").startswith(cur_month_str)
+        if tx.date.startswith(cur_month_str)
     ]
 
     # Look for the latest recorded budget_left or budget_allowance
@@ -116,20 +117,19 @@ def compute_budget_overview(
 
     # Check for non-zero budget_allowance in current month
     for tx in cur_month_txs:
-        allowance = tx.get("budget_allowance")
-        if allowance and isinstance(allowance, (int, float)) and allowance > 0:
-            budget_allowance += float(allowance)
+        allowance = tx.budget.allowance
+        if allowance > 0:
+            budget_allowance += allowance
 
     # Find the latest budget_left value from the chronological end (newest first)
     sorted_txs_desc = sorted(
         transactions,
-        key=lambda tx: (tx.get("serial_date") or 0, tx.get("date", "")),
+        key=lambda tx: (tx.serial_date, tx.date),
         reverse=True,
     )
     for tx in sorted_txs_desc:
-        b_val = tx.get("budget_left")
-        if b_val is not None and isinstance(b_val, (int, float)):
-            budget_left = float(b_val)
+        if tx.budget.left is not None:
+            budget_left = tx.budget.left
             break
 
     # No budget_left anywhere means the sheet has no budget for this month yet.
@@ -198,16 +198,16 @@ def compute_category_breakdown(
     category_totals: Dict[str, float] = {}
 
     for tx in transactions:
-        if tx.get("type", "").lower() != "expense":
+        if tx.kind is not TransactionKind.EXPENSE:
             continue
-        d = tx.get("date", "")
+        d = tx.date
         if start_date and d < start_date:
             continue
         if end_date and d > end_date:
             continue
 
-        cat = (tx.get("category", "") or "General").strip()
-        amt = float(tx.get("amount_eur", 0.0) or 0.0)
+        cat = (tx.category or "General").strip()
+        amt = float(tx.amount_eur or 0.0)
         category_totals[cat] = category_totals.get(cat, 0.0) + amt
 
     total_expense = sum(category_totals.values())
@@ -294,7 +294,7 @@ def compute_net_worth_series(
     # Sort transactions chronologically (oldest to newest)
     sorted_txs = sorted(
         transactions,
-        key=lambda tx: (tx.get("serial_date") or 0, tx.get("date", ""))
+        key=lambda tx: (tx.serial_date, tx.date)
     )
 
     # Replay chronologically from initial balances
@@ -306,23 +306,22 @@ def compute_net_worth_series(
     daily_points: Dict[str, Tuple[float, float, float]] = {}
 
     for tx in sorted_txs:
-        d = tx.get("date", "")
+        d = tx.date
         if not d:
             continue
 
-        from_acc = tx.get("from_account", "").strip().lower()
-        to_acc = tx.get("to_account", "").strip().lower()
-        tx_type = tx.get("type", "").lower()
-        amount = float(tx.get("amount", 0.0) or 0.0)
-        target_amount = float(tx.get("target_amount") or amount)
+        from_acc = tx.from_account.strip().lower()
+        to_acc = tx.to_account.strip().lower()
+        amount = float(tx.amount or 0.0)
+        target_amount = float(tx.target_amount or amount)
 
-        if tx_type == "expense":
+        if tx.kind is TransactionKind.EXPENSE:
             if from_acc in running_balances:
                 running_balances[from_acc] -= amount
-        elif tx_type == "income":
+        elif tx.kind is TransactionKind.INCOME:
             if to_acc in running_balances:
                 running_balances[to_acc] += amount
-        elif tx_type == "transfer":
+        elif tx.kind is TransactionKind.TRANSFER:
             if from_acc in running_balances:
                 running_balances[from_acc] -= amount
             if to_acc in running_balances:
@@ -370,19 +369,18 @@ def compute_monthly_cashflow_series(
     monthly_data: Dict[str, Dict[str, float]] = {}
 
     for tx in transactions:
-        d = tx.get("date", "")
+        d = tx.date
         if len(d) < 7:
             continue
         ym = d[:7]  # 'YYYY-MM'
-        tx_type = tx.get("type", "").lower()
-        amt_eur = float(tx.get("amount_eur", 0.0) or 0.0)
+        amt_eur = float(tx.amount_eur or 0.0)
 
         if ym not in monthly_data:
             monthly_data[ym] = {"income": 0.0, "expense": 0.0}
 
-        if tx_type == "income":
+        if tx.kind is TransactionKind.INCOME:
             monthly_data[ym]["income"] += amt_eur
-        elif tx_type == "expense":
+        elif tx.kind is TransactionKind.EXPENSE:
             monthly_data[ym]["expense"] += amt_eur
 
     # Sort chronological months

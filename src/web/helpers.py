@@ -1,16 +1,22 @@
 from typing import List, Optional, Tuple
 
+from src.core.money import is_zero, parse_balance
+
 
 def filter_active_accounts(accounts: list) -> list:
     """
     Removes settled accounts from a viewer account list for display.
     Input: account dicts from ExcelService.get_viewer_accounts.
-    Output: accounts whose current balance is not effectively zero.
+    Output: accounts that are not settled. An account whose balance could not be read is
+    kept, so it shows an 'Unreadable' warning instead of silently disappearing.
     """
-    return [
-        acc for acc in accounts
-        if abs(float(acc.get("current_balance", 0.0) or 0.0)) >= 0.001
-    ]
+    kept = []
+    for acc in accounts:
+        if not acc.get("balance_known", True):
+            kept.append(acc)
+        elif not is_zero(parse_balance(acc.get("current_balance"))):
+            kept.append(acc)
+    return kept
 
 
 def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
@@ -33,7 +39,7 @@ def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
                 "count": 0,
             }
 
-        bal = float(acc.get("current_balance", 0.0) or 0.0)
+        bal = parse_balance(acc.get("current_balance")) or 0.0
         acc_type = acc.get("account_type", "current")
 
         totals[curr]["balance"] += bal
@@ -49,7 +55,7 @@ def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
 
     for curr, data in totals.items():
         net = data["viewer_net"]
-        if abs(net) < 0.001:
+        if is_zero(net):
             data["color"] = "neutral"
             data["label"] = "Settled"
         elif net > 0:

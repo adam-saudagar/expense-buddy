@@ -2,6 +2,7 @@ import calendar
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.core.money import is_zero
 from src.core.utils import get_current_date
 
 
@@ -343,7 +344,7 @@ def compute_net_worth_series(
 
     change_abs = round(net_worth_list[-1] - net_worth_list[0], 2) if len(net_worth_list) > 1 else 0.0
     start_val = net_worth_list[0] if net_worth_list else 1.0
-    change_pct = round((change_abs / abs(start_val) * 100), 1) if abs(start_val) > 0.001 else 0.0
+    change_pct = round((change_abs / abs(start_val) * 100), 1) if not is_zero(start_val) else 0.0
 
     return {
         "dates": sorted_dates,

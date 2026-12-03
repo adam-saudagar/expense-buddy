@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from typing import Optional
 
 from fastapi import APIRouter, Request, Response
@@ -178,7 +179,7 @@ async def api_category_chart(
     breakdown = compute_category_breakdown(transactions, start_date=eff_start, end_date=eff_end)
 
     return JSONResponse(content={
-        "breakdown": breakdown,
+        "breakdown": asdict(breakdown),
         "start_date": eff_start,
         "end_date": eff_end,
     })

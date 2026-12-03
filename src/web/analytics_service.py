@@ -4,6 +4,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.money import is_zero
 from src.core.utils import get_current_date
+from src.models.analytics import (
+    BudgetOverview,
+    CashflowSeries,
+    CategoryBreakdown,
+    CategorySlice,
+    NetWorthSeries,
+)
 from src.models.transaction import TransactionKind
 
 
@@ -89,7 +96,7 @@ def resolve_date_range(
 def compute_budget_overview(
     transactions: List[dict],
     current_date_str: Optional[str] = None,
-) -> dict:
+) -> BudgetOverview:
     """
     Computes current remaining budget, month spend to date, burn rate pace,
     and projected month-end forecast in EUR.
@@ -167,30 +174,30 @@ def compute_budget_overview(
         status_label = "On Track"
         status_color = "emerald"
 
-    return {
-        "has_budget": has_budget,
-        "budget_allowance": round(budget_allowance, 2),
-        "total_spent_eur": round(total_spent_eur, 2),
-        "budget_left": round(budget_left, 2),
-        "day_of_month": day_of_month,
-        "days_left": days_left,
-        "days_in_month": days_in_month,
-        "daily_burn_pace": daily_burn_pace,
-        "daily_allowable_pace": daily_allowable_pace,
-        "projected_month_end_spend": projected_month_end_spend,
-        "projected_surplus_deficit": projected_surplus_deficit,
-        "runway_days": runway_days,
-        "status": status,
-        "status_label": status_label,
-        "status_color": status_color,
-    }
+    return BudgetOverview(
+        has_budget=has_budget,
+        budget_allowance=round(budget_allowance, 2),
+        total_spent_eur=round(total_spent_eur, 2),
+        budget_left=round(budget_left, 2),
+        day_of_month=day_of_month,
+        days_left=days_left,
+        days_in_month=days_in_month,
+        daily_burn_pace=daily_burn_pace,
+        daily_allowable_pace=daily_allowable_pace,
+        projected_month_end_spend=projected_month_end_spend,
+        projected_surplus_deficit=projected_surplus_deficit,
+        runway_days=runway_days,
+        status=status,
+        status_label=status_label,
+        status_color=status_color,
+    )
 
 
 def compute_category_breakdown(
     transactions: List[dict],
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-) -> dict:
+) -> CategoryBreakdown:
     """
     Computes total expense per category in EUR within [start_date, end_date].
     Returns sorted categories with amounts and percentages for Chart.js.
@@ -224,26 +231,22 @@ def compute_category_breakdown(
         labels.append(name)
         data.append(rounded_amt)
         percentages.append(pct)
-        categories.append({
-            "name": name,
-            "amount": rounded_amt,
-            "pct": pct,
-        })
+        categories.append(CategorySlice(name=name, amount=rounded_amt, pct=pct))
 
-    return {
-        "labels": labels,
-        "data": data,
-        "percentages": percentages,
-        "total_eur": round(total_expense, 2),
-        "categories": categories,
-    }
+    return CategoryBreakdown(
+        labels=labels,
+        data=data,
+        percentages=percentages,
+        total_eur=round(total_expense, 2),
+        categories=categories,
+    )
 
 
 def compute_net_worth_series(
     accounts: List[dict],
     transactions: List[dict],
     rates: Dict[str, float],
-) -> dict:
+) -> NetWorthSeries:
     """
     Calculates historical Net Worth timeline in EUR chronologically.
     Accounts: [Account Name, Currency, Initial, Total In, Total Out, Current Balance, Account Type]
@@ -251,7 +254,17 @@ def compute_net_worth_series(
     Net Worth = Assets - Liabilities, which equals the signed sum of all balances.
     """
     if not accounts:
-        return {"dates": [], "net_worth": [], "assets": [], "liabilities": [], "current": 0.0}
+        return NetWorthSeries(
+            dates=[],
+            net_worth=[],
+            assets=[],
+            liabilities=[],
+            current_net_worth=0.0,
+            current_assets=0.0,
+            current_liabilities=0.0,
+            change_abs=0.0,
+            change_pct=0.0,
+        )
 
     # Build account maps
     acc_currencies = {}
@@ -342,23 +355,23 @@ def compute_net_worth_series(
     start_val = net_worth_list[0] if net_worth_list else 1.0
     change_pct = round((change_abs / abs(start_val) * 100), 1) if not is_zero(start_val) else 0.0
 
-    return {
-        "dates": sorted_dates,
-        "net_worth": net_worth_list,
-        "assets": assets_list,
-        "liabilities": liab_list,
-        "current_net_worth": latest_net,
-        "current_assets": latest_assets,
-        "current_liabilities": latest_liab,
-        "change_abs": change_abs,
-        "change_pct": change_pct,
-    }
+    return NetWorthSeries(
+        dates=sorted_dates,
+        net_worth=net_worth_list,
+        assets=assets_list,
+        liabilities=liab_list,
+        current_net_worth=latest_net,
+        current_assets=latest_assets,
+        current_liabilities=latest_liab,
+        change_abs=change_abs,
+        change_pct=change_pct,
+    )
 
 
 def compute_monthly_cashflow_series(
     transactions: List[dict],
     months_limit: int = 12,
-) -> dict:
+) -> CashflowSeries:
     """
     Computes monthly Income, Expense, and Net Cashflow in EUR
     over the most recent N months.
@@ -407,11 +420,11 @@ def compute_monthly_cashflow_series(
         expense_series.append(exp)
         net_series.append(net)
 
-    return {
-        "months": sorted_months,
-        "labels": labels,
-        "income": income_series,
-        "expense": expense_series,
-        "net": net_series,
-    }
+    return CashflowSeries(
+        months=sorted_months,
+        labels=labels,
+        income=income_series,
+        expense=expense_series,
+        net=net_series,
+    )
 

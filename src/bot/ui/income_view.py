@@ -1,6 +1,4 @@
-from typing import Dict
-from datetime import datetime
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 import discord
 
 from src.core.formatting import format_currency_amount

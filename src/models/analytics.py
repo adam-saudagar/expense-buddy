@@ -87,3 +87,32 @@ class CashflowSeries:
     income: List[float]
     expense: List[float]
     net: List[float]
+
+
+@dataclass(frozen=True)
+class CurrencyTotal:
+    """
+    One currency's row in the KPI strip.
+    Input: built by compute_currency_totals.
+    Output: the sums for that currency plus the colour and label it displays with.
+    """
+
+    currency: str
+    balance: float
+    viewer_net: float
+    total_in: float
+    total_out: float
+    count: int
+    color: str
+    label: str
+
+
+@dataclass(frozen=True)
+class CurrencyTotals:
+    """
+    Per-currency totals in order of first appearance.
+    Input: built by compute_currency_totals.
+    Output: the rows the accounts grid iterates; order is insertion order, not sorted.
+    """
+
+    items: List[CurrencyTotal]

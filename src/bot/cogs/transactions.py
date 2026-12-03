@@ -10,6 +10,7 @@ from src.services.excel_service import ExcelService
 from src.bot.ui.expense_view import ExpenseView
 from src.bot.ui.income_view import IncomeView
 from src.bot.ui.transfer_view import TransferView
+from src.models.transaction import TransactionKind
 
 logger = logging.getLogger("expense-buddy.transactions")
 
@@ -131,7 +132,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
 
         try:
             accounts = await asyncio.to_thread(self.excel_service.get_accounts)
-            categories = await asyncio.to_thread(self.excel_service.get_categories)
+            categories = await asyncio.to_thread(self.excel_service.get_categories, TransactionKind.EXPENSE)
             account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
             recent_accounts = await asyncio.to_thread(
                 self.excel_service.get_recent_accounts,
@@ -203,7 +204,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         await interaction.response.defer(ephemeral=False)
 
         try:
-            categories = await asyncio.to_thread(self.excel_service.get_income_categories)
+            categories = await asyncio.to_thread(self.excel_service.get_categories, TransactionKind.INCOME)
             accounts = await asyncio.to_thread(self.excel_service.get_accounts)
             account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
             recent_accounts = await asyncio.to_thread(
@@ -285,7 +286,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         await interaction.response.defer(ephemeral=False)
 
         try:
-            categories = await asyncio.to_thread(self.excel_service.get_transfer_categories)
+            categories = await asyncio.to_thread(self.excel_service.get_categories, TransactionKind.TRANSFER)
             accounts = await asyncio.to_thread(self.excel_service.get_accounts)
             account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
             recent_accounts = await asyncio.to_thread(

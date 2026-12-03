@@ -6,6 +6,7 @@ from discord.ext import commands
 
 from src.core import config
 from src.services.excel_service import ExcelService
+from src.models.transaction import TransactionKind
 
 # Configure logging
 LOG_FILE = config.DATA_DIR / "bot.log"
@@ -56,9 +57,9 @@ class ExpenseBuddyBot(commands.Bot):
         # Pre-fetch and cache categories and accounts from Excel if authenticated
         if self.excel_service.is_authenticated():
             try:
-                categories = await asyncio.to_thread(self.excel_service.get_categories)
-                income_categories = await asyncio.to_thread(self.excel_service.get_income_categories)
-                transfer_categories = await asyncio.to_thread(self.excel_service.get_transfer_categories)
+                categories = await asyncio.to_thread(self.excel_service.get_categories, TransactionKind.EXPENSE)
+                income_categories = await asyncio.to_thread(self.excel_service.get_categories, TransactionKind.INCOME)
+                transfer_categories = await asyncio.to_thread(self.excel_service.get_categories, TransactionKind.TRANSFER)
                 accounts = await asyncio.to_thread(self.excel_service.get_accounts)
                 account_currencies = await asyncio.to_thread(self.excel_service.get_account_currencies)
                 logger.info(

@@ -6,6 +6,7 @@ from discord.ext import commands
 
 from src.core import config
 from src.services.excel_service import ExcelService
+from src.models.transaction import TransactionKind
 
 logger = logging.getLogger("expense-buddy.sync")
 
@@ -27,9 +28,9 @@ class SyncCog(commands.Cog, name="Sync"):
         await interaction.response.defer(ephemeral=False)
         try:
             await asyncio.to_thread(self.excel_service.refresh_cache)
-            cats = self.excel_service.get_categories()
-            inc_cats = self.excel_service.get_income_categories()
-            tr_cats = self.excel_service.get_transfer_categories()
+            cats = self.excel_service.get_categories(TransactionKind.EXPENSE)
+            inc_cats = self.excel_service.get_categories(TransactionKind.INCOME)
+            tr_cats = self.excel_service.get_categories(TransactionKind.TRANSFER)
             accs = self.excel_service.get_accounts()
             await interaction.followup.send(
                 f"✅ Sync complete! Loaded **{len(cats)}** expense categories, **{len(inc_cats)}** income categories, "

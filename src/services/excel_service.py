@@ -1,22 +1,22 @@
 import logging
 import time
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime
+from typing import Any, Dict, Final, List, Optional, Tuple
 
 from src.core import config
 from src.core.money import is_zero, parse_balance
-from src.core.utils import (
-    EXCEL_EPOCH,
-    clean_onedrive_path,
-    excel_serial_to_date,
-    parse_date_input,
-    parse_serial_date,
-)
+from src.core.utils import clean_onedrive_path, parse_serial_date
 from src.models.account import Account, AccountKind
 from src.models.columns import ACCOUNTS
 from src.models.rows import cell, text
 from src.models.perspective import Perspective, TransactionView
-from src.models.transaction import Transaction
+from src.models.transaction import Transaction, TransactionKind
+
+_CATEGORY_TABLES: Final[dict[TransactionKind, str]] = {
+    TransactionKind.EXPENSE: "ExpenseCategory",
+    TransactionKind.INCOME: "IncomeCategory",
+    TransactionKind.TRANSFER: "TransferCategory",
+}
 from src.services.graph_client import GraphClient
 from src.services.msal_auth import MsalAuthManager
 
@@ -40,9 +40,7 @@ class ExcelService:
         self.graph = GraphClient(auth_manager=self.auth_manager, file_path=self.file_path)
 
         # In-memory caches for fast Discord UI & Web response
-        self._categories_cache: Optional[List[str]] = None
-        self._income_categories_cache: Optional[List[str]] = None
-        self._transfer_categories_cache: Optional[List[str]] = None
+        self._categories_cache: Dict[TransactionKind, List[str]] = {}
         self._accounts_cache: Optional[List[str]] = None
         self._account_currencies_cache: Optional[Dict[str, str]] = None
         self._columns_cache: Dict[str, List[str]] = {}
@@ -90,59 +88,30 @@ class ExcelService:
         self._table_rows_cache[table_name] = (now, rows)
         return rows
 
-    def get_categories(self, force_refresh: bool = False) -> List[str]:
-        if not force_refresh and self._categories_cache:
-            return self._categories_cache
+    def get_categories(self, kind: TransactionKind, force_refresh: bool = False) -> List[str]:
+        """
+        Retrieves one category list from the workbook.
+        Input: which kind of category (expense, income or transfer) and whether to
+        bypass the in-memory cache.
+        Output: category names in sheet order, de-duplicated; [] when the table cannot
+        be read.
+        """
+        if not force_refresh and kind in self._categories_cache:
+            return self._categories_cache[kind]
 
+        table = _CATEGORY_TABLES[kind]
         try:
-            rows = self.get_table_rows("ExpenseCategory", force_refresh=force_refresh)
-            categories = []
+            rows = self.get_table_rows(table, force_refresh=force_refresh)
+            categories: List[str] = []
             for row in rows:
-                if row and str(row[0]).strip():
-                    val = str(row[0]).strip()
-                    if val not in categories:
-                        categories.append(val)
-            self._categories_cache = categories
+                value = text(cell(row, 0))
+                if value and value not in categories:
+                    categories.append(value)
+            self._categories_cache[kind] = categories
             return categories
         except Exception as e:
-            logger.error("Failed to fetch ExpenseCategory: %s", e)
-            return self._categories_cache or []
-
-    def get_income_categories(self, force_refresh: bool = False) -> List[str]:
-        if not force_refresh and self._income_categories_cache:
-            return self._income_categories_cache
-
-        try:
-            rows = self.get_table_rows("IncomeCategory", force_refresh=force_refresh)
-            categories = []
-            for row in rows:
-                if row and str(row[0]).strip():
-                    val = str(row[0]).strip()
-                    if val not in categories:
-                        categories.append(val)
-            self._income_categories_cache = categories
-            return categories
-        except Exception as e:
-            logger.error("Failed to fetch IncomeCategory: %s", e)
-            return self._income_categories_cache or []
-
-    def get_transfer_categories(self, force_refresh: bool = False) -> List[str]:
-        if not force_refresh and self._transfer_categories_cache:
-            return self._transfer_categories_cache
-
-        try:
-            rows = self.get_table_rows("TransferCategory", force_refresh=force_refresh)
-            categories = []
-            for row in rows:
-                if row and str(row[0]).strip():
-                    val = str(row[0]).strip()
-                    if val not in categories:
-                        categories.append(val)
-            self._transfer_categories_cache = categories
-            return categories
-        except Exception as e:
-            logger.error("Failed to fetch TransferCategory: %s", e)
-            return self._transfer_categories_cache or []
+            logger.error("Failed to fetch %s: %s", table, e)
+            return self._categories_cache.get(kind, [])
 
     @staticmethod
     def _is_settled(value: Any) -> bool:
@@ -422,9 +391,8 @@ class ExcelService:
         classification tables or table columns in Excel needs a process restart to show up.
         """
         self._table_rows_cache.clear()
-        self.get_categories(force_refresh=True)
-        self.get_income_categories(force_refresh=True)
-        self.get_transfer_categories(force_refresh=True)
+        for kind in TransactionKind:
+            self.get_categories(kind, force_refresh=True)
         self.get_accounts(force_refresh=True)
         self.get_account_currencies(force_refresh=True)
         self.get_exchange_rates(force_refresh=True)

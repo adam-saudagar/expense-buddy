@@ -6,6 +6,7 @@ from discord.ext import commands
 
 from src.core import config
 from src.services.excel_service import ExcelService
+from src.models.transaction import TransactionKind
 
 logger = logging.getLogger("expense-buddy.setup")
 
@@ -25,7 +26,7 @@ class SetupCog(commands.Cog, name="Setup"):
     @app_commands.describe(force="Force re-authentication even if already connected")
     async def slash_setup(self, interaction: discord.Interaction, force: bool = False):
         if self.excel_service.is_authenticated() and not force:
-            cats = self.excel_service.get_categories()
+            cats = self.excel_service.get_categories(TransactionKind.EXPENSE)
             accs = self.excel_service.get_accounts()
             embed = discord.Embed(
                 title="🟢 Microsoft 365 Already Connected",
@@ -70,7 +71,7 @@ class SetupCog(commands.Cog, name="Setup"):
 
         try:
             await asyncio.to_thread(self.excel_service.complete_device_login, flow)
-            cats = self.excel_service.get_categories()
+            cats = self.excel_service.get_categories(TransactionKind.EXPENSE)
             accs = self.excel_service.get_accounts()
             success_embed = discord.Embed(
                 title="🎉 Microsoft 365 Connected Successfully!",

@@ -1,11 +1,14 @@
+import logging
 import re
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
 import zoneinfo
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from src.core import config
+
+logger = logging.getLogger("expense-buddy.utils")
 
 # Excel serial epoch (days since Dec 30, 1899)
 EXCEL_EPOCH = datetime(1899, 12, 30)
@@ -68,7 +71,9 @@ def get_timezone() -> ZoneInfo:
     tz_name = config.get_timezone_name()
     try:
         return ZoneInfo(tz_name)
-    except (ZoneInfoNotFoundError, Exception):
+    except Exception:
+        # Falling back keeps the bot running, so the bad name has to be audible.
+        logger.warning("Unknown timezone %r — using UTC. Fix with /setting timezone.", tz_name)
         return ZoneInfo("UTC")
 
 

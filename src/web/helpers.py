@@ -1,6 +1,7 @@
 from typing import List, Optional, Tuple
 
 from src.core.money import is_zero
+from src.models.analytics import CurrencyTotal, CurrencyTotals
 from src.models.perspective import AccountView, Perspective
 
 
@@ -13,19 +14,21 @@ def filter_active_accounts(accounts: List[AccountView]) -> List[AccountView]:
     return [acc for acc in accounts if not is_zero(acc.account.balance)]
 
 
-def compute_currency_totals(accounts: List[AccountView], perspective: Perspective) -> dict:
+def compute_currency_totals(accounts: List[AccountView], perspective: Perspective) -> CurrencyTotals:
     """
     Computes total balance, net position, total in, and total out per currency.
     Input: AccountView cards and the perspective they are read from.
-    Output: per-currency totals; viewer_net applies Perspective.signed_balance, so a
-    viewer's receivable or payable counts against them rather than for them.
+    Output: CurrencyTotals in order of first appearance; viewer_net applies
+    Perspective.signed_balance, so a viewer's receivable or payable counts against them
+    rather than for them.
     """
     is_admin = perspective is Perspective.ADMIN
-    totals = {}
+    accumulator: dict[str, dict] = {}
+
     for acc in accounts:
         curr = acc.currency or "EUR"
-        if curr not in totals:
-            totals[curr] = {
+        if curr not in accumulator:
+            accumulator[curr] = {
                 "balance": 0.0,
                 "viewer_net": 0.0,
                 "total_in": 0.0,
@@ -33,27 +36,36 @@ def compute_currency_totals(accounts: List[AccountView], perspective: Perspectiv
                 "count": 0,
             }
 
-        bal = acc.current_balance
+        accumulator[curr]["balance"] += acc.current_balance
+        accumulator[curr]["total_in"] += acc.total_in
+        accumulator[curr]["total_out"] += acc.total_out
+        accumulator[curr]["count"] += 1
+        accumulator[curr]["viewer_net"] += perspective.signed_balance(acc.account)
 
-        totals[curr]["balance"] += bal
-        totals[curr]["total_in"] += acc.total_in
-        totals[curr]["total_out"] += acc.total_out
-        totals[curr]["count"] += 1
-        totals[curr]["viewer_net"] += perspective.signed_balance(acc.account)
-
-    for curr, data in totals.items():
+    items = []
+    for curr, data in accumulator.items():
         net = data["viewer_net"]
         if is_zero(net):
-            data["color"] = "neutral"
-            data["label"] = "Settled"
+            color, label = "neutral", "Settled"
         elif net > 0:
-            data["color"] = "emerald"
-            data["label"] = "Net Asset / Credit" if not is_admin else "Net Surplus"
+            color = "emerald"
+            label = "Net Surplus" if is_admin else "Net Asset / Credit"
         else:
-            data["color"] = "rose"
-            data["label"] = "Net Due" if not is_admin else "Net Deficit"
+            color = "rose"
+            label = "Net Deficit" if is_admin else "Net Due"
 
-    return totals
+        items.append(CurrencyTotal(
+            currency=curr,
+            balance=data["balance"],
+            viewer_net=net,
+            total_in=data["total_in"],
+            total_out=data["total_out"],
+            count=data["count"],
+            color=color,
+            label=label,
+        ))
+
+    return CurrencyTotals(items=items)
 
 
 def filter_and_paginate_transactions(

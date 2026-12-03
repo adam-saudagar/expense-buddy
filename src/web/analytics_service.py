@@ -1,6 +1,6 @@
 import calendar
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from src.core.money import is_zero
 from src.core.utils import get_current_date

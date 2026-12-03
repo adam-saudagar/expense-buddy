@@ -14,6 +14,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - `data/`: Local storage for token caches and logs (git-ignored).
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
 - Whenever writing a method always add comment doc explaing the input and output.
+- **No function that only forwards to another.** A wrapper must add a job the callee cannot do — the `asyncio.to_thread` hop, a log line, a name-to-index map — or it should not exist. If two signatures differ, change the caller in the same commit rather than keeping a pass-through in between.
 - All intra-project imports must use absolute package imports (e.g. `from src.core import config`).
 - **Track work as GitHub issues**, not as plan files in the repository. Open one with `gh issue create` before changing behaviour. Each issue states:
   - **Features**: what will be implemented and why, which modules and files are created or changed, the purpose of each, how data flows between them, and the implementation divided into steps.

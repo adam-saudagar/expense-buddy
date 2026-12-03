@@ -2,11 +2,37 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, Mapping
 
-from src.models.account import AccountKind
+from src.core.money import is_zero
+from src.models.account import Account, AccountKind
 from src.models.transaction import BudgetSnapshot, Transaction, TransactionKind
 
 # Accounts whose positive balance means money is owed rather than held.
 _AMOUNT_DUE_KINDS = (AccountKind.RECEIVABLE, AccountKind.PAYABLE)
+
+
+@dataclass(frozen=True)
+class AccountView:
+    """
+    One account as a particular viewer reads it.
+
+    Input: built by Perspective.account_view.
+    Output: the account plus the two display facts a card needs — a status label and a
+    colour name — derived from the perspective rules. Templates render these directly.
+    """
+
+    account: Account
+    name: str
+    currency: str
+    initial: float
+    total_in: float
+    total_out: float
+    current_balance: float
+    description: str
+    account_type: str
+    is_positive_good: bool
+    color: str
+    status_label: str
+    viewer: str
 
 
 @dataclass(frozen=True)
@@ -59,6 +85,61 @@ class Perspective(Enum):
         Output: ADMIN for the "admin" user, VIEWER for everyone else.
         """
         return cls.ADMIN if (viewer or "").strip().lower() == "admin" else cls.VIEWER
+
+    def signed_balance(self, account: Account) -> float:
+        """
+        Returns an account's balance as this perspective contributes to net position.
+        Input: an Account.
+        Output: the balance as-is for the admin; negated for a viewer's receivable or
+        payable account, where a positive balance is money owed rather than held.
+        """
+        if self is Perspective.VIEWER and account.kind in _AMOUNT_DUE_KINDS:
+            return -account.balance
+        return account.balance
+
+    def account_view(self, account: Account) -> AccountView:
+        """
+        Builds the card a surface draws for one account.
+        Input: an Account.
+        Output: an AccountView with the status label and colour this viewer should see.
+        Receivables and payables read as amounts due for a viewer and as normal
+        balances for the admin.
+        """
+        is_admin = self is Perspective.ADMIN
+        amount_due = account.kind in _AMOUNT_DUE_KINDS
+        is_positive_good = True if is_admin else not amount_due
+        balance = account.balance
+
+        if is_zero(balance):
+            color, status_label = "neutral", "Settled"
+        elif balance > 0:
+            color = "emerald" if is_positive_good else "rose"
+            if is_admin:
+                status_label = "Receivable" if account.kind is AccountKind.RECEIVABLE else "Available"
+            else:
+                status_label = "Amount Due" if amount_due else "Available"
+        else:
+            color = "rose" if is_positive_good else "emerald"
+            if is_admin:
+                status_label = "Overpaid" if account.kind is AccountKind.RECEIVABLE else "Overdrawn"
+            else:
+                status_label = "Credit / Overpaid" if amount_due else "Overdrawn"
+
+        return AccountView(
+            account=account,
+            name=account.name,
+            currency=account.currency,
+            initial=account.opening,
+            total_in=account.total_in,
+            total_out=account.total_out,
+            current_balance=balance,
+            description=account.description,
+            account_type=account.kind.value,
+            is_positive_good=is_positive_good,
+            color=color,
+            status_label=status_label,
+            viewer=account.viewer,
+        )
 
     def direction(self, tx: Transaction, kinds: Mapping[str, AccountKind],
                   is_from: bool, is_to: bool) -> str:

@@ -58,7 +58,7 @@
     {% for acc in accounts %}
     <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 backdrop-blur-xl shadow-xl flex flex-col justify-between hover:border-slate-700/90 transition-all duration-200 group relative">
         <!-- Perspective Accent top border glow -->
-        <div class="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent {% if acc.color == 'emerald' %}via-emerald-500/40{% elif acc.color == 'rose' %}via-rose-500/40{% elif acc.color == 'amber' %}via-amber-500/40{% else %}via-slate-500/40{% endif %} to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+        <div class="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent {% if acc.color == 'emerald' %}via-emerald-500/40{% elif acc.color == 'rose' %}via-rose-500/40{% else %}via-slate-500/40{% endif %} to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
 
         <div>
             <!-- Card Header: Title & Classification Badges -->
@@ -125,12 +125,12 @@
                         Current Balance
                     </span>
                     <!-- Perspective Status Pill -->
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider {% if acc.color == 'emerald' %}bg-emerald-500/15 text-emerald-400 border border-emerald-500/30{% elif acc.color == 'rose' %}bg-rose-500/15 text-rose-400 border border-rose-500/30{% elif acc.color == 'amber' %}bg-amber-500/15 text-amber-400 border border-amber-500/30{% else %}bg-slate-800 text-slate-400 border border-slate-700{% endif %}">
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider {% if acc.color == 'emerald' %}bg-emerald-500/15 text-emerald-400 border border-emerald-500/30{% elif acc.color == 'rose' %}bg-rose-500/15 text-rose-400 border border-rose-500/30{% else %}bg-slate-800 text-slate-400 border border-slate-700{% endif %}">
                         {{ acc.status_label }}
                     </span>
                 </div>
-                <div class="text-2xl sm:text-3xl font-extrabold tracking-tight {% if acc.color == 'emerald' %}text-emerald-400{% elif acc.color == 'rose' %}text-rose-400{% elif acc.color == 'amber' %}text-amber-400{% else %}text-slate-400{% endif %}">
-                    {% if acc.balance_known is sameas false %}—{% else %}{{ acc.current_balance | format_currency(acc.currency, is_admin) }}{% endif %}
+                <div class="text-2xl sm:text-3xl font-extrabold tracking-tight {% if acc.color == 'emerald' %}text-emerald-400{% elif acc.color == 'rose' %}text-rose-400{% else %}text-slate-400{% endif %}">
+                    {{ acc.current_balance | format_currency(acc.currency, is_admin) }}
                 </div>
             </div>
         </div>

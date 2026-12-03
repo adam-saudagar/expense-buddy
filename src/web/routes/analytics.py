@@ -32,7 +32,7 @@ async def analytics_page(
         return RedirectResponse(url="/", status_code=303)
 
     accounts = excel_service.get_viewer_accounts("admin")
-    account_names = [a["name"] for a in accounts]
+    account_names = [a.name for a in accounts]
     transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
     rates = excel_service.get_exchange_rates()
 
@@ -84,7 +84,7 @@ async def partial_category_transactions(
         return Response(content="", headers={"HX-Redirect": "/login"})
 
     accounts = excel_service.get_viewer_accounts("admin")
-    account_names = [a["name"] for a in accounts]
+    account_names = [a.name for a in accounts]
     transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
 
     eff_start, eff_end = resolve_date_range(range_key=range, custom_start=start_date, custom_end=end_date)
@@ -129,7 +129,7 @@ async def partial_date_transactions(
         return Response(content="", headers={"HX-Redirect": "/login"})
 
     accounts = excel_service.get_viewer_accounts("admin")
-    account_names = [a["name"] for a in accounts]
+    account_names = [a.name for a in accounts]
     transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
 
     target_date = date.strip()
@@ -171,7 +171,7 @@ async def api_category_chart(
         return JSONResponse(status_code=403, content={"error": "Unauthorized"})
 
     accounts = excel_service.get_viewer_accounts("admin")
-    account_names = [a["name"] for a in accounts]
+    account_names = [a.name for a in accounts]
     transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
 
     eff_start, eff_end = resolve_date_range(range_key=range, custom_start=start_date, custom_end=end_date)

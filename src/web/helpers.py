@@ -1,35 +1,29 @@
 from typing import List, Optional, Tuple
 
-from src.core.money import is_zero, parse_balance
+from src.core.money import is_zero
+from src.models.perspective import AccountView, Perspective
 
 
-def filter_active_accounts(accounts: list) -> list:
+def filter_active_accounts(accounts: List[AccountView]) -> List[AccountView]:
     """
     Removes settled accounts from a viewer account list for display.
-    Input: account dicts from ExcelService.get_viewer_accounts.
-    Output: accounts that are not settled. An account whose balance could not be read is
-    kept, so it shows an 'Unreadable' warning instead of silently disappearing.
+    Input: AccountView cards from Perspective.account_view.
+    Output: cards whose balance is not effectively zero.
     """
-    kept = []
-    for acc in accounts:
-        if not acc.get("balance_known", True):
-            kept.append(acc)
-        elif not is_zero(parse_balance(acc.get("current_balance"))):
-            kept.append(acc)
-    return kept
+    return [acc for acc in accounts if not is_zero(acc.account.balance)]
 
 
-def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
+def compute_currency_totals(accounts: List[AccountView], perspective: Perspective) -> dict:
     """
     Computes total balance, net position, total in, and total out per currency.
-    Applies perspective adjustments:
-    - Non-admin: receivable and payable balances are sign-reversed
-      (deducted from net), matching their "amount due" presentation
-    - Admin: every account balance is added as-is
+    Input: AccountView cards and the perspective they are read from.
+    Output: per-currency totals; viewer_net applies Perspective.signed_balance, so a
+    viewer's receivable or payable counts against them rather than for them.
     """
+    is_admin = perspective is Perspective.ADMIN
     totals = {}
     for acc in accounts:
-        curr = acc.get("currency", "EUR") or "EUR"
+        curr = acc.currency or "EUR"
         if curr not in totals:
             totals[curr] = {
                 "balance": 0.0,
@@ -39,19 +33,13 @@ def compute_currency_totals(accounts: list, is_admin: bool = False) -> dict:
                 "count": 0,
             }
 
-        bal = parse_balance(acc.get("current_balance")) or 0.0
-        acc_type = acc.get("account_type", "current")
+        bal = acc.current_balance
 
         totals[curr]["balance"] += bal
-        totals[curr]["total_in"] += float(acc.get("total_in", 0.0) or 0.0)
-        totals[curr]["total_out"] += float(acc.get("total_out", 0.0) or 0.0)
+        totals[curr]["total_in"] += acc.total_in
+        totals[curr]["total_out"] += acc.total_out
         totals[curr]["count"] += 1
-
-        # Perspective adjustment for viewer net position:
-        if not is_admin and acc_type in ("recievable", "payable"):
-            totals[curr]["viewer_net"] -= bal
-        else:
-            totals[curr]["viewer_net"] += bal
+        totals[curr]["viewer_net"] += perspective.signed_balance(acc.account)
 
     for curr, data in totals.items():
         net = data["viewer_net"]

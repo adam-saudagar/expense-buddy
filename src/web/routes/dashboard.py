@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from src.models.perspective import Perspective
 from src.web.deps import excel_service
 from src.web.helpers import (
     compute_currency_totals,
@@ -27,12 +28,13 @@ async def dashboard_page(
     if not viewer:
         return RedirectResponse(url="/login", status_code=303)
 
-    is_admin = viewer.lower() == "admin"
+    perspective = Perspective.of(viewer)
+    is_admin = perspective is Perspective.ADMIN
     all_accounts = excel_service.get_viewer_accounts(viewer)
-    accounts = filter_active_accounts(all_accounts)
-    currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
+    accounts = filter_active_accounts([perspective.account_view(a) for a in all_accounts])
+    currency_totals = compute_currency_totals(accounts, perspective)
 
-    viewer_account_names = [a["name"] for a in all_accounts]
+    viewer_account_names = [a.name for a in all_accounts]
     all_txs = excel_service.get_viewer_transactions(viewer_account_names, is_admin=is_admin)
     paginated_txs, total_count, total_pages, current_page = filter_and_paginate_transactions(
         all_txs, q=q, account=account, direction=direction, page=page, per_page=25
@@ -65,10 +67,11 @@ async def partial_accounts(request: Request):
     if not viewer:
         return Response(content="", headers={"HX-Redirect": "/login"})
 
-    is_admin = viewer.lower() == "admin"
+    perspective = Perspective.of(viewer)
+    is_admin = perspective is Perspective.ADMIN
     all_accounts = excel_service.get_viewer_accounts(viewer, force_refresh=True)
-    accounts = filter_active_accounts(all_accounts)
-    currency_totals = compute_currency_totals(accounts, is_admin=is_admin)
+    accounts = filter_active_accounts([perspective.account_view(a) for a in all_accounts])
+    currency_totals = compute_currency_totals(accounts, perspective)
 
     return templates.TemplateResponse(
         request=request,
@@ -95,9 +98,10 @@ async def partial_transactions(
     if not viewer:
         return Response(content="", headers={"HX-Redirect": "/login"})
 
-    is_admin = viewer.lower() == "admin"
+    perspective = Perspective.of(viewer)
+    is_admin = perspective is Perspective.ADMIN
     accounts = excel_service.get_viewer_accounts(viewer)
-    viewer_account_names = [a["name"] for a in accounts]
+    viewer_account_names = [a.name for a in accounts]
 
     all_txs = excel_service.get_viewer_transactions(viewer_account_names, is_admin=is_admin)
     paginated_txs, total_count, total_pages, current_page = filter_and_paginate_transactions(

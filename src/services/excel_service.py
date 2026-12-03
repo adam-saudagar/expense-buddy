@@ -12,8 +12,9 @@ from src.core.utils import (
     parse_date_input,
     parse_serial_date,
 )
-from src.models.account import AccountKind
+from src.models.account import Account, AccountKind
 from src.models.columns import ACCOUNTS
+from src.models.rows import cell, text
 from src.models.perspective import Perspective, TransactionView
 from src.models.transaction import Transaction
 from src.services.graph_client import GraphClient
@@ -330,80 +331,30 @@ class ExcelService:
         except Exception as e:
             logger.error("Failed to fetch account types: %s", e)
             return self._account_types_cache or {}
-
-    def get_viewer_accounts(self, username: str, force_refresh: bool = False) -> List[Dict[str, Any]]:
-        clean_user = username.strip().lower()
+    def get_viewer_accounts(self, username: str, force_refresh: bool = False) -> List[Account]:
+        """
+        Retrieves the accounts this viewer is allowed to see.
+        Input: the session username and whether to bypass the row cache.
+        Output: Account objects; the admin sees every account, a viewer only the rows
+        whose Viewer column names them. No display state — see Perspective.account_view.
+        """
+        clean_user = (username or "").strip().lower()
         is_admin = clean_user == "admin"
         account_types = self.get_account_types(force_refresh=force_refresh)
 
         try:
-            rows = self.get_table_rows("Accounts", force_refresh=force_refresh)
-            viewer_accounts = []
-            for r in rows:
-                viewer_field = str(r[7]).strip().lower() if len(r) > 7 and r[7] else ""
+            accounts: List[Account] = []
+            for row in self.get_table_rows("Accounts", force_refresh=force_refresh):
+                viewer_field = text(cell(row, ACCOUNTS["viewer"])).lower()
+                if not (is_admin or viewer_field == clean_user):
+                    continue
 
-                if is_admin or (viewer_field == clean_user):
-                    acc_name = str(r[0]).strip()
-                    acc_type = account_types.get(acc_name.lower(), "current")
-                    raw_bal = r[5] if len(r) > 5 else None
-                    parsed_balance = parse_balance(raw_bal)
-                    balance_known = parsed_balance is not None
-                    balance = parsed_balance if balance_known else 0.0
-
-                    if is_admin:
-                        is_positive_good = True
-                    else:
-                        # Receivables and payables are both treated as amounts due:
-                        # positive = owed to the admin, negative = credit/overpaid.
-                        is_positive_good = acc_type not in ("recievable", "payable")
-
-                    if not balance_known:
-                        color = "amber"
-                        status_label = "Unreadable"
-                    elif is_zero(balance):
-                        color = "neutral"
-                        status_label = "Settled"
-                    elif balance > 0:
-                        color = "emerald" if is_positive_good else "rose"
-                        if not is_admin:
-                            if acc_type in ("recievable", "payable"):
-                                status_label = "Amount Due"
-                            else:
-                                status_label = "Available"
-                        else:
-                            if acc_type == "recievable":
-                                status_label = "Receivable"
-                            else:
-                                status_label = "Available"
-                    else:
-                        color = "rose" if is_positive_good else "emerald"
-                        if not is_admin:
-                            if acc_type in ("recievable", "payable"):
-                                status_label = "Credit / Overpaid"
-                            else:
-                                status_label = "Overdrawn"
-                        else:
-                            if acc_type == "recievable":
-                                status_label = "Overpaid"
-                            else:
-                                status_label = "Overdrawn"
-
-                    viewer_accounts.append({
-                        "name": acc_name,
-                        "currency": str(r[1]).strip() if len(r) > 1 and r[1] else "EUR",
-                        "initial": float(r[2]) if len(r) > 2 and isinstance(r[2], (int, float)) else 0.0,
-                        "total_in": float(r[3]) if len(r) > 3 and isinstance(r[3], (int, float)) else 0.0,
-                        "total_out": float(r[4]) if len(r) > 4 and isinstance(r[4], (int, float)) else 0.0,
-                        "current_balance": balance,
-                        "balance_known": balance_known,
-                        "description": str(r[6]).strip() if len(r) > 6 and r[6] else "",
-                        "account_type": acc_type,
-                        "is_positive_good": is_positive_good,
-                        "color": color,
-                        "status_label": status_label,
-                        "viewer": viewer_field,
-                    })
-            return viewer_accounts
+                name = text(cell(row, ACCOUNTS["name"]))
+                kind_value = account_types.get(name.lower(), AccountKind.CURRENT.value)
+                account = Account.from_row(row, AccountKind(kind_value))
+                if account is not None:
+                    accounts.append(account)
+            return accounts
         except Exception as e:
             logger.error("Failed to fetch viewer accounts for %s: %s", username, e)
             return []

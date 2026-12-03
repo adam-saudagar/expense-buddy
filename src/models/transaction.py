@@ -4,9 +4,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from src.core.money import parse_balance
 from src.core.utils import EXCEL_EPOCH, excel_serial_to_date
 from src.models.columns import TRANSACTIONS
+from src.models.rows import cell, money, text
 
 logger = logging.getLogger("expense-buddy.models.transaction")
 
@@ -30,25 +30,6 @@ class BudgetSnapshot:
 
     left: float
     allowance: float
-
-
-def _cell(values: List[Any], name: str) -> Any:
-    """Reads one named cell from a raw table row, or None when the row is short."""
-    index = TRANSACTIONS[name]
-    return values[index] if len(values) > index else None
-
-
-def _text(value: Any) -> str:
-    """Normalizes a raw cell to stripped text, empty string when absent."""
-    if value is None:
-        return ""
-    return str(value).strip()
-
-
-def _money(values: List[Any], name: str) -> float:
-    """Reads a raw cell as money, falling back to 0.0 when it cannot be parsed."""
-    parsed = parse_balance(_cell(values, name))
-    return 0.0 if parsed is None else parsed
 
 
 @dataclass(frozen=True)
@@ -79,35 +60,39 @@ class Transaction:
         Output: a Transaction, or None when the row has no date and is therefore
         corrupt (the caller logs and skips it).
         """
-        raw_date = _cell(values, "date")
+        raw_date = cell(values, TRANSACTIONS["date"])
         if isinstance(raw_date, (int, float)):
             date = excel_serial_to_date(raw_date)
         else:
-            date = _text(raw_date)
+            date = text(raw_date)
         if not date:
             return None
 
-        kind_text = _text(_cell(values, "kind")).lower()
+        kind_text = text(cell(values, TRANSACTIONS["kind"])).lower()
         try:
             kind = TransactionKind(kind_text)
         except ValueError:
             kind = TransactionKind.EXPENSE
 
-        description = _text(_cell(values, "description")) or _text(_cell(values, "category")) or "Transaction"
+        description = (
+            text(cell(values, TRANSACTIONS["description"]))
+            or text(cell(values, TRANSACTIONS["category"]))
+            or "Transaction"
+        )
 
         return cls(
             date=date,
             kind=kind,
-            category=_text(_cell(values, "category")) or "General",
-            from_account=_text(_cell(values, "from_account")),
-            to_account=_text(_cell(values, "to_account")),
-            amount=_money(values, "amount"),
-            target_amount=_money(values, "target_amount"),
+            category=text(cell(values, TRANSACTIONS["category"])) or "General",
+            from_account=text(cell(values, TRANSACTIONS["from_account"])),
+            to_account=text(cell(values, TRANSACTIONS["to_account"])),
+            amount=money(cell(values, TRANSACTIONS["amount"])),
+            target_amount=money(cell(values, TRANSACTIONS["target_amount"])),
             description=description,
-            sheet_eur=_money(values, "sheet_eur"),
+            sheet_eur=money(cell(values, TRANSACTIONS["sheet_eur"])),
             budget=BudgetSnapshot(
-                left=_money(values, "budget_left"),
-                allowance=_money(values, "allowance"),
+                left=money(cell(values, TRANSACTIONS["budget_left"])),
+                allowance=money(cell(values, TRANSACTIONS["allowance"])),
             ),
         )
 

@@ -259,10 +259,10 @@ def compute_net_worth_series(
     current_balances = {}
 
     for a in accounts:
-        name = a["name"].strip().lower()
-        curr = a.get("currency", "EUR") or "EUR"
-        acc_type = a.get("account_type", "current") or "current"
-        bal = float(a.get("current_balance", 0.0) or 0.0)
+        name = a.name.strip().lower()
+        curr = a.currency or "EUR"
+        acc_type = a.kind.value
+        bal = a.balance
         acc_currencies[name] = curr
         acc_types[name] = acc_type
         current_balances[name] = bal
@@ -298,10 +298,7 @@ def compute_net_worth_series(
     )
 
     # Replay chronologically from initial balances
-    running_balances = {
-        a["name"].strip().lower(): float(a.get("initial", 0.0) or 0.0)
-        for a in accounts
-    }
+    running_balances = {a.name.strip().lower(): a.opening for a in accounts}
 
     daily_points: Dict[str, Tuple[float, float, float]] = {}
 

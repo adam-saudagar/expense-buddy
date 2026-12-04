@@ -20,6 +20,11 @@ dependencies = [
     "itsdangerous>=2.1.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]

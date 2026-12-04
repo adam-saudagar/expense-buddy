@@ -27,9 +27,15 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
 - **Cite code with a permalink, never a bare line number.** In issues, pull requests and review comments, link code as `[src/core/config.py:27](https://github.com/adam-saudagar/expense-buddy/blob/<full-sha>/src/core/config.py#L27)`; ranges use `#L8-L14`. Always use the full 40-character commit SHA of the commit the finding was written against, so the reference stays correct after the code changes. Gitignored files such as `.env` cannot be linked — name them in prose instead.
 
 ## 🧪 Testing & Validation
-- There is **no automated test suite** in this repository. Do not add one, and do not write tests, unless explicitly asked.
-- Verify changes by running the affected surface instead (see the run commands in the `expense-buddy` skill): start the bot or the web portal, or exercise the code path in a `.venv/bin/python3` REPL.
-- Graph/Excel changes are verified against the live workbook, which requires the OneDrive credentials in `.env` — check the `/dashboard` accounts grid and one write path, not a fixture.
+- **Exactly one automated test exists**: `tests/integration/test_analytics_contract.py`. Run it after touching `src/web/analytics_service.py`, `src/models/` or `src/services/excel_service.py`:
+  ```bash
+  .venv/bin/python3 -m pytest tests/ -q
+  ```
+- Its fixture is JSON rows in `tests/fixtures/analytics/`, not a workbook. `tests/conftest.py` replaces **only** `get_table_rows`, so parsing, `Perspective` and analytics run for real — never stub anything above that seam.
+- **Expected figures are hand-computed from the fixture, never recorded from output.** A failure is a bug to investigate, not a fixture to update.
+- Don't add other tests unless explicitly asked.
+- Everything else is still verified by running the affected surface (see the run commands in the `expense-buddy` skill): start the bot or the web portal, or exercise the code path in a `.venv/bin/python3` REPL.
+- Graph/Excel **I/O** is verified against the live workbook, which needs the OneDrive credentials in `.env` — check the `/dashboard` accounts grid and one write path.
 - **Privacy & Mock Data**: Never hardcode real personal bank names, IOU names, usernames, or live account names into code, tests, or examples. Always use generic fixtures (`Bank Alpha`, `Cash Wallet`, `Credit Card`, `Savings Account`).
 
 ## 🤖 Discord Bot Guidelines

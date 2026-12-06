@@ -113,10 +113,14 @@ def clean_onedrive_path(raw_path: str) -> str:
 def parse_date_input(val: str) -> Optional[str]:
     """
     Parses human-friendly date strings into YYYY-MM-DD using the configured timezone.
+    Input: the raw argument a user typed; output: the date as YYYY-MM-DD, or None when
+    the string is not one of the accepted forms.
     Supports:
       - 'today', 'yesterday'
       - '1d', '2d', '3d ago'
       - 'YYYY-MM-DD', 'DD/MM/YYYY', 'DD.MM.YYYY', 'DD-MM-YYYY', 'YYYY/MM/DD'
+      - a bare day number '1'..'31' — the most recent date with that day of the month,
+        so '29' typed on 2026-12-06 means 2026-11-29
     """
     if not val:
         return None
@@ -132,6 +136,27 @@ def parse_date_input(val: str) -> Optional[str]:
     if match_rel:
         days = int(match_rel.group(1))
         return (now - timedelta(days=days)).strftime("%Y-%m-%d")
+
+    # A bare day number means the last time that day of the month happened. Months too
+    # short to hold the day are skipped ('31' skips November), and a day equal to today's
+    # stays in this month. 24 tries is more than any day-of-month can need.
+    match_day = re.match(r"^(\d{1,2})$", cleaned)
+    if match_day:
+        day = int(match_day.group(1))
+        if not 1 <= day <= 31:
+            return None
+        year, month = now.year, now.month
+        for _ in range(24):
+            try:
+                candidate = datetime(year, month, day)
+            except ValueError:
+                candidate = None
+            if candidate and candidate.date() <= now.date():
+                return candidate.strftime("%Y-%m-%d")
+            month -= 1
+            if month == 0:
+                month, year = 12, year - 1
+        return None
 
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y/%m/%d"):
         try:

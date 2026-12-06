@@ -8,7 +8,7 @@ from src.core.utils import get_current_date, get_current_datetime, parse_date_in
 class DateModal(discord.ui.Modal, title="Change Expense Date"):
     date_input = discord.ui.TextInput(
         label="Expense Date",
-        placeholder="YYYY-MM-DD (e.g. 2026-10-20), or 'yesterday'",
+        placeholder="YYYY-MM-DD, 'yesterday', or 29 for the last 29th",
         required=True,
         max_length=25,
     )
@@ -23,7 +23,7 @@ class DateModal(discord.ui.Modal, title="Change Expense Date"):
         if not parsed:
             await interaction.response.send_message(
                 f"⚠️ Invalid date format: `{self.date_input.value}`.\n"
-                "Please use `YYYY-MM-DD` (e.g. `2026-10-18`), `DD/MM/YYYY`, or keywords like `yesterday`, `2d`.",
+                "Please use `YYYY-MM-DD` (e.g. `2026-10-18`), `DD/MM/YYYY`, keywords like `yesterday`/`2d`, or a day like `29` (the last 29th).",
                 ephemeral=True,
             )
             return

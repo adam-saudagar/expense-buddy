@@ -98,7 +98,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
     @app_commands.describe(
         amount="Amount spent (e.g. 12.50)",
         description="What did you spend on? (e.g. Coffee, Lunch)",
-        date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+        date="Optional date: YYYY-MM-DD, 'yesterday', or a day like 29 (last 29th). Defaults to today.",
     )
     async def slash_expense(
         self,
@@ -123,7 +123,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             date_str = parse_date_input(date)
             if not date_str:
                 await interaction.response.send_message(
-                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD`, `yesterday`, or a day like `29` (last 29th).",
                     ephemeral=True,
                 )
                 return
@@ -177,7 +177,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
     @app_commands.describe(
         amount="Amount earned/received (e.g. 3500.00)",
         description="What was the income from? (e.g. Salary, Freelance)",
-        date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+        date="Optional date: YYYY-MM-DD, 'yesterday', or a day like 29 (last 29th). Defaults to today.",
     )
     async def slash_income(
         self,
@@ -202,7 +202,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             date_str = parse_date_input(date)
             if not date_str:
                 await interaction.response.send_message(
-                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD`, `yesterday`, or a day like `29` (last 29th).",
                     ephemeral=True,
                 )
                 return
@@ -259,7 +259,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
     @app_commands.describe(
         amount="Amount to transfer from source account",
         description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
-        date="Optional date: YYYY-MM-DD or 'yesterday'. Defaults to today.",
+        date="Optional date: YYYY-MM-DD, 'yesterday', or a day like 29 (last 29th). Defaults to today.",
         target_amount="Optional amount received in destination account if currencies differ",
     )
     async def slash_transfer(
@@ -290,7 +290,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             date_str = parse_date_input(date)
             if not date_str:
                 await interaction.response.send_message(
-                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD` or `yesterday`.",
+                    f"⚠️ Invalid date format: `{date}`. Please use `YYYY-MM-DD`, `yesterday`, or a day like `29` (last 29th).",
                     ephemeral=True,
                 )
                 return

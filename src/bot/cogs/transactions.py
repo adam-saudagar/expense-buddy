@@ -139,6 +139,11 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 limit=10,
                 transaction_type="Expense",
             )
+            suggested_category = await asyncio.to_thread(
+                self.excel_service.get_suggested_category,
+                description,
+                TransactionKind.EXPENSE,
+            )
         except Exception as e:
             logger.error("Failed to load Excel data for expense command: %s", e)
             await interaction.edit_original_response(
@@ -162,6 +167,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             date_str=date_str,
             on_confirm_callback=self.handle_save_to_excel,
             recent_accounts=recent_accounts,
+            suggested_category=suggested_category if suggested_category in categories else None,
         )
 
         embed = view.build_embed(status="pending")
@@ -212,6 +218,11 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 limit=10,
                 transaction_type="Income",
             )
+            suggested_category = await asyncio.to_thread(
+                self.excel_service.get_suggested_category,
+                description,
+                TransactionKind.INCOME,
+            )
         except Exception as e:
             logger.error("Failed to load Excel data for income command: %s", e)
             await interaction.edit_original_response(
@@ -235,6 +246,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             date_str=date_str,
             on_confirm_callback=self.handle_save_income_to_excel,
             recent_accounts=recent_accounts,
+            suggested_category=suggested_category if suggested_category in categories else None,
         )
 
         embed = view.build_embed(status="pending")
@@ -294,6 +306,11 @@ class TransactionsCog(commands.Cog, name="Transactions"):
                 limit=10,
                 transaction_type="Transfer",
             )
+            suggested_category = await asyncio.to_thread(
+                self.excel_service.get_suggested_category,
+                description,
+                TransactionKind.TRANSFER,
+            )
         except Exception as e:
             logger.error("Failed to load Excel data for transfer command: %s", e)
             await interaction.edit_original_response(
@@ -318,6 +335,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             target_amount=target_amount,
             on_confirm_callback=self.handle_save_transfer_to_excel,
             recent_accounts=recent_accounts,
+            suggested_category=suggested_category if suggested_category in categories else None,
         )
 
         embed = view.build_embed(status="pending")

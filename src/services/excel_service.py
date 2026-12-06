@@ -3,6 +3,8 @@ import time
 from datetime import datetime
 from typing import Any, Dict, Final, List, Optional, Tuple
 
+from rapidfuzz import fuzz
+
 from src.core import config
 from src.core.money import is_zero, parse_balance
 from src.core.utils import clean_onedrive_path, parse_serial_date
@@ -11,6 +13,13 @@ from src.models.columns import ACCOUNTS
 from src.models.rows import cell, text
 from src.models.perspective import Perspective, TransactionView
 from src.models.transaction import Transaction, TransactionKind
+
+# A past description suggests a category once WRatio clears this score. Below it the
+# pairs are visibly unrelated ("uber" vs "supermarket" = 67.5, "cash" vs "car wash" = 77).
+_DESCRIPTION_MATCH_THRESHOLD: Final[int] = 85
+
+# Three letters are not specific enough to separate "car" from "carpet" (WRatio 90).
+_MIN_SUGGESTION_LENGTH: Final[int] = 4
 
 _CATEGORY_TABLES: Final[dict[TransactionKind, str]] = {
     TransactionKind.EXPENSE: "ExpenseCategory",
@@ -250,6 +259,52 @@ class ExcelService:
         except Exception as e:
             logger.error("Failed to fetch recent accounts: %s", e)
             return []
+
+    def get_suggested_category(
+        self,
+        description: str,
+        kind: TransactionKind,
+        force_refresh: bool = False,
+    ) -> Optional[str]:
+        """
+        Input: the description the user just typed and the kind of transaction being
+        logged; force_refresh bypasses the 30 s Transactions cache.
+        Output: the category of the closest past row of that kind whose description
+        scores at least _DESCRIPTION_MATCH_THRESHOLD on rapidfuzz WRatio, the newest row
+        winning an equal score; None when the description is shorter than
+        _MIN_SUGGESTION_LENGTH, nothing comes close, or the table cannot be read.
+        """
+        typed = " ".join(description.lower().split())
+        if len(typed) < _MIN_SUGGESTION_LENGTH:
+            return None
+
+        try:
+            best_score = 0.0
+            best_category: Optional[str] = None
+            seen: set[str] = set()
+
+            # Newest first, so the first row carrying a description is its latest use and
+            # an equal score keeps the more recent decision.
+            for values in reversed(self.get_table_rows("Transactions", force_refresh=force_refresh)):
+                tx = Transaction.from_row(values)
+                if tx is None or tx.kind is not kind:
+                    continue
+
+                candidate = " ".join(tx.description.lower().split())
+                if not candidate or candidate in seen:
+                    continue
+                seen.add(candidate)
+
+                score = fuzz.WRatio(typed, candidate)
+                if score >= _DESCRIPTION_MATCH_THRESHOLD and score > best_score:
+                    best_score = score
+                    best_category = tx.category
+
+            return best_category
+        except Exception as e:
+            # A suggestion must never fail the command that asked for it.
+            logger.error("Failed to match a past description for a category: %s", e)
+            return None
 
     def get_viewers(self, force_refresh: bool = False) -> List[Dict[str, str]]:
         try:

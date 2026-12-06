@@ -46,6 +46,7 @@ class IncomeCategorySelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         view: IncomeView = self.view  # type: ignore
         view.selected_category = self.values[0]
+        view.category_is_suggested = False
         view.rebuild_items()
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
@@ -92,6 +93,7 @@ class IncomeView(discord.ui.View):
         on_confirm_callback: Optional[Callable] = None,
         timeout: Optional[float] = None,
         recent_accounts: Optional[List[str]] = None,
+        suggested_category: Optional[str] = None,
     ):
         super().__init__(timeout=timeout)
         self.author = author
@@ -104,7 +106,10 @@ class IncomeView(discord.ui.View):
         self.on_confirm_callback = on_confirm_callback
 
         self.selected_date: str = date_str or get_current_date()
-        self.selected_category: Optional[str] = None
+        # A category matched from past descriptions is pre-selected but stays editable,
+        # so it is only trusted once it is still a live category.
+        self.category_is_suggested = bool(suggested_category and suggested_category in categories)
+        self.selected_category: Optional[str] = suggested_category if self.category_is_suggested else None
         self.selected_account: Optional[str] = None
         self.error_message: Optional[str] = None
 
@@ -220,8 +225,11 @@ class IncomeView(discord.ui.View):
         self.clear_items()
         current_row = 0
 
-        # Only display category select if not yet chosen
-        if not self.selected_category:
+        # The category select stays on screen while its value is only a suggestion, so
+        # it can be changed; the suggested option is marked as the current choice.
+        if not self.selected_category or self.category_is_suggested:
+            for option in self.category_select.options:
+                option.default = option.value == self.selected_category
             self.category_select.row = current_row
             self.add_item(self.category_select)
             current_row += 1
@@ -302,7 +310,12 @@ class IncomeView(discord.ui.View):
         embed.add_field(name="Description", value=self.description, inline=True)
         embed.add_field(name="Type", value="Income", inline=True)
 
-        cat_display = f"**{self.selected_category}**" if self.selected_category else "*Please select below*"
+        if self.selected_category:
+            cat_display = f"**{self.selected_category}**"
+            if self.category_is_suggested:
+                cat_display += " *(suggested)*"
+        else:
+            cat_display = "*Please select below*"
         acc_display = f"**{self.selected_account}**" if self.selected_account else "*Please select below*"
 
         embed.add_field(name="Category", value=cat_display, inline=True)
@@ -310,10 +323,14 @@ class IncomeView(discord.ui.View):
         embed.add_field(name="Date", value=date_display, inline=True)
 
         if status == "pending":
-            if not self.selected_category or not self.selected_account:
+            if not self.selected_category:
                 embed.set_footer(text="Select Category & Account, or click 'Date' to change date.")
+            elif not self.selected_account:
+                embed.set_footer(text="Select Account, or click 'Date' to change date.")
             else:
                 embed.set_footer(text="Ready! Click 'Confirm Income' to insert into Excel.")
+            if self.category_is_suggested:
+                embed.set_footer(text=f"{embed.footer.text} Category suggested from your history.")
         elif status == "saving":
             embed.set_footer(text="Inserting into Excel at correct chronological position...")
         elif status == "confirmed":
@@ -337,6 +354,7 @@ class IncomeView(discord.ui.View):
 
     async def _reset_callback(self, interaction: discord.Interaction):
         self.selected_category = None
+        self.category_is_suggested = False
         self.selected_account = None
         self.rebuild_items()
         await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)

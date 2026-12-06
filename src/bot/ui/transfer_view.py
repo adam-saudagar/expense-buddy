@@ -84,6 +84,7 @@ class TransferCategorySelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         view: TransferView = self.view  # type: ignore
         view.selected_category = self.values[0]
+        view.category_is_suggested = False
         view.rebuild_items()
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
@@ -145,6 +146,7 @@ class TransferView(discord.ui.View):
         on_confirm_callback: Optional[Callable] = None,
         timeout: Optional[float] = None,
         recent_accounts: Optional[List[str]] = None,
+        suggested_category: Optional[str] = None,
     ):
         super().__init__(timeout=timeout)
         self.author = author
@@ -158,7 +160,10 @@ class TransferView(discord.ui.View):
         self.on_confirm_callback = on_confirm_callback
 
         self.selected_date: str = date_str or get_current_date()
-        self.selected_category: Optional[str] = None
+        # A category matched from past descriptions is pre-selected but stays editable,
+        # so it is only trusted once it is still a live category.
+        self.category_is_suggested = bool(suggested_category and suggested_category in categories)
+        self.selected_category: Optional[str] = suggested_category if self.category_is_suggested else None
         self.selected_from_account: Optional[str] = None
         self.selected_to_account: Optional[str] = None
         self.error_message: Optional[str] = None
@@ -243,8 +248,11 @@ class TransferView(discord.ui.View):
             if from_curr == to_curr and self.target_amount is None:
                 self.target_amount = self.amount
 
-        # 1. Category Select
-        if not self.selected_category:
+        # 1. Category Select, kept on screen while its value is only a suggestion so it
+        # can be changed; the suggested option is marked as the current choice.
+        if not self.selected_category or self.category_is_suggested:
+            for option in self.category_select.options:
+                option.default = option.value == self.selected_category
             self.category_select.row = current_row
             self.add_item(self.category_select)
             current_row += 1
@@ -494,7 +502,12 @@ class TransferView(discord.ui.View):
         embed.add_field(name="Description", value=self.description, inline=True)
         embed.add_field(name="Type", value="Transfer", inline=True)
 
-        cat_display = f"**{self.selected_category}**" if self.selected_category else "*Please select below*"
+        if self.selected_category:
+            cat_display = f"**{self.selected_category}**"
+            if self.category_is_suggested:
+                cat_display += " *(suggested)*"
+        else:
+            cat_display = "*Please select below*"
         from_display = f"**{self.selected_from_account}** ({from_curr})" if self.selected_from_account else "*Please select below*"
 
         if self.selected_to_account:
@@ -540,6 +553,8 @@ class TransferView(discord.ui.View):
                 embed.set_footer(text=f"💱 Cross-currency transfer ({from_curr} → {to_curr})! Click 'Set Target Amount ({to_curr})' to continue.")
             else:
                 embed.set_footer(text="Ready! Click 'Confirm Transfer' to insert into Excel.")
+            if self.category_is_suggested:
+                embed.set_footer(text=f"{embed.footer.text} Category suggested from your history.")
         elif status == "saving":
             embed.set_footer(text="Inserting into Excel at correct chronological position...")
         elif status == "confirmed":
@@ -581,6 +596,7 @@ class TransferView(discord.ui.View):
 
     async def _reset_callback(self, interaction: discord.Interaction):
         self.selected_category = None
+        self.category_is_suggested = False
         self.selected_from_account = None
         self.selected_to_account = None
         self.target_amount = None

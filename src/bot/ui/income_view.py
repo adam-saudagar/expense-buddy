@@ -202,8 +202,14 @@ class IncomeView(discord.ui.View):
         return f"📅 Date: {self.selected_date}"
 
     def get_account_currency(self, account_name: Optional[str]) -> str:
+        """
+        Input: the account name chosen in the embed, which is None until the user
+        picks one from the dropdown.
+        Returns its currency code, or "" while no account is chosen so the amount is
+        rendered without a symbol instead of a guessed euro sign.
+        """
         if not account_name:
-            return "EUR"
+            return ""
         return self.account_currencies.get(account_name, "EUR")
 
     def rebuild_items(self):

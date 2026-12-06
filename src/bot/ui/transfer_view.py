@@ -202,8 +202,14 @@ class TransferView(discord.ui.View):
         self.rebuild_items()
 
     def get_account_currency(self, account_name: Optional[str]) -> str:
+        """
+        Input: the account name chosen in the embed, which is None until the user
+        picks one from a dropdown.
+        Returns its currency code, or "" while no account is chosen so the source
+        amount is rendered without a symbol instead of a guessed euro sign.
+        """
         if not account_name:
-            return "EUR"
+            return ""
         return self.account_currencies.get(account_name, "EUR")
 
     def are_currencies_different(self) -> bool:
@@ -478,10 +484,11 @@ class TransferView(discord.ui.View):
             timestamp=get_current_datetime(),
         )
 
-        # Amount from source
+        # Amount from source, with its currency code only once a source is chosen
+        from_code_display = f" ({from_curr})" if from_curr else ""
         embed.add_field(
             name="Source Amount",
-            value=f"{format_currency_amount(self.amount, from_curr)} ({from_curr})",
+            value=f"{format_currency_amount(self.amount, from_curr)}{from_code_display}",
             inline=True,
         )
         embed.add_field(name="Description", value=self.description, inline=True)

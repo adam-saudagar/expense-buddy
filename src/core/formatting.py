@@ -17,12 +17,17 @@ def currency_symbol(currency: str) -> str:
 def format_currency_amount(amount: Optional[float], currency: Optional[str] = "EUR") -> str:
     """
     Formats amount with appropriate currency symbol.
-    Returns 'N/A' if amount is None.
-    Example: 12.50 -> '€12.50'
+    Input: amount to render ('N/A' when None) and the currency code; omitting the
+    argument means EUR, while an empty or None code means "no currency known yet" and
+    leaves both the symbol and the code out.
+    Returns '€12.50' for (12.5, 'EUR'), 'Rp 12.50' for an unmapped code, '12.50' when
+    no currency is given, 'N/A' for a None amount.
     """
     if amount is None:
         return "N/A"
-    curr = (currency or "EUR").upper()
+    curr = (currency or "").upper()
+    if not curr:
+        return f"{amount:,.2f}"
     sym = CURRENCY_SYMBOLS.get(curr, f"{curr} ")
     return f"{sym}{amount:,.2f}"
 

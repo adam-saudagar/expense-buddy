@@ -1,0 +1,6 @@
+date,description,kind,category,from_account,to_account,amount,target_amount,unused_8,unused_9,unused_10,budget_left,unused_12,unused_13,unused_14,unused_15,unused_16,sheet_eur,allowance
+46315,October rent,Expense,Utilities,Bank Alpha,-,999,999,,,,100,,,,,,999,5000
+46328,Groceries,Expense,Groceries,Bank Alpha,-,100,100,,,,400,,,,,,100,500
+46331,Lunch,Expense,Restaurants,Bank Alpha,-,50,50,,,,350,,,,,,50,0
+46336,Salary,Income,Salary,-,Bank Alpha,200,200,,,,350,,,,,,0,0
+46340,Coffee,Expense,Groceries,Bank Alpha,-,25.5,25.5,,,,324.5,,,,,,25.5,0

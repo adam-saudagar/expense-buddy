@@ -31,7 +31,8 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   ```bash
   .venv/bin/python3 -m pytest tests/ -q
   ```
-- Its fixture is JSON rows in `tests/fixtures/analytics/`, not a workbook. `tests/conftest.py` replaces **only** `get_table_rows`, so parsing, `Perspective` and analytics run for real — never stub anything above that seam.
+- Its fixture is a pair of CSV sheets in `tests/fixtures/analytics/` (`accounts.csv`, `transactions.csv`), not a workbook. `tests/conftest.py` replaces **only** `get_table_rows`, so parsing, `Perspective` and analytics run for real — never stub anything above that seam.
+- **The CSV cells are text; the loader in `conftest.py` restores Graph's types** (numeric cells to int/float, blanks to `""`, text as-is) and validates each header against `ACCOUNTS`/`TRANSACTIONS`. Do not "simplify" it away: a serial date read as the string `"46328"` takes `Transaction.from_row`'s string branch and every date filter then matches nothing while the test still appears to run.
 - **Expected figures are hand-computed from the fixture, never recorded from output.** A failure is a bug to investigate, not a fixture to update.
 - Don't add other tests unless explicitly asked.
 - Everything else is still verified by running the affected surface (see the run commands in the `expense-buddy` skill): start the bot or the web portal, or exercise the code path in a `.venv/bin/python3` REPL.

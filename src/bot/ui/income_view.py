@@ -336,11 +336,9 @@ class IncomeView(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)
 
     async def _confirm_callback(self, interaction: discord.Interaction):
-        for item in self.children:
-            if isinstance(item, (discord.ui.Select, discord.ui.Button)):
-                item.disabled = True
-
-        await interaction.response.edit_message(embed=self.build_embed(status="saving"), view=self)
+        # Removing the components makes a second click impossible and keeps the
+        # channel history free of dead buttons once the row is no longer actionable.
+        await interaction.response.edit_message(embed=self.build_embed(status="saving"), view=None)
 
         if self.on_confirm_callback:
             try:
@@ -351,30 +349,24 @@ class IncomeView(discord.ui.View):
                     account=self.selected_account,
                     amount=self.amount,
                 )
-                await interaction.edit_original_response(embed=self.build_embed(status="confirmed"), view=self)
+                await interaction.edit_original_response(embed=self.build_embed(status="confirmed"), view=None)
             except Exception as e:
                 self.error_message = str(e)
-                await interaction.edit_original_response(embed=self.build_embed(status="error"), view=self)
+                await interaction.edit_original_response(embed=self.build_embed(status="error"), view=None)
         else:
-            await interaction.edit_original_response(embed=self.build_embed(status="confirmed"), view=self)
+            await interaction.edit_original_response(embed=self.build_embed(status="confirmed"), view=None)
 
         self.stop()
 
     async def _cancel_callback(self, interaction: discord.Interaction):
-        for item in self.children:
-            if isinstance(item, (discord.ui.Select, discord.ui.Button)):
-                item.disabled = True
-
         embed = self.build_embed(status="cancelled")
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(embed=embed, view=None)
         self.stop()
 
     async def on_timeout(self) -> None:
-        for item in self.children:
-            if isinstance(item, (discord.ui.Select, discord.ui.Button)):
-                item.disabled = True
+        # An abandoned form expires with Discord's view timeout, so drop the row too.
         if hasattr(self, "message") and self.message:
             try:
-                await self.message.edit(view=self)
+                await self.message.edit(view=None)
             except Exception:
                 pass

@@ -2,6 +2,8 @@ import re
 from typing import Callable, Dict, List, Optional
 import discord
 
+from src.bot.ui.account_select import AccountPicker
+
 from src.core.formatting import format_currency_amount
 from src.core.utils import get_current_date, get_current_datetime, parse_date_input
 
@@ -89,49 +91,6 @@ class TransferCategorySelect(discord.ui.Select):
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
 
-class TransferAccountSelect(discord.ui.Select):
-    def __init__(
-        self,
-        accounts: List[str],
-        placeholder: str,
-        account_currencies: Dict[str, str],
-        is_from: bool = True,
-    ):
-        options = [
-            discord.SelectOption(
-                label=acc[:100],
-                value=acc,
-                description=f"Currency: {account_currencies.get(acc, 'EUR')}",
-            )
-            for acc in accounts[:25]
-        ]
-        super().__init__(
-            placeholder=placeholder,
-            min_values=1,
-            max_values=1,
-            options=options,
-        )
-        self.is_from = is_from
-
-    async def callback(self, interaction: discord.Interaction):
-        view: TransferView = self.view  # type: ignore
-        if self.is_from:
-            view.selected_from_account = self.values[0]
-        else:
-            view.selected_to_account = self.values[0]
-            # Check currencies
-            from_curr = view.get_account_currency(view.selected_from_account)
-            to_curr = view.get_account_currency(view.selected_to_account)
-            if from_curr == to_curr and view.target_amount is None:
-                view.target_amount = view.amount
-            elif from_curr != to_curr and view.target_amount == view.amount:
-                # Currencies differ, so reset target_amount to require explicit input
-                view.target_amount = None
-
-        view.rebuild_items()
-        await interaction.response.edit_message(embed=view.build_embed(), view=view)
-
-
 class TransferView(discord.ui.View):
     def __init__(
         self,
@@ -153,7 +112,6 @@ class TransferView(discord.ui.View):
         self.description = description
         self.amount = amount
         self.categories = categories
-        self.accounts = accounts
         self.account_currencies: Dict[str, str] = account_currencies or {}
         self.recent_accounts: List[str] = recent_accounts or []
         self.target_amount: Optional[float] = target_amount
@@ -170,6 +128,25 @@ class TransferView(discord.ui.View):
 
         # Category dropdown
         self.category_select = TransferCategorySelect(categories)
+
+        # One dropdown per side: recent accounts first, the rest behind a sentinel.
+        self.from_picker = AccountPicker(
+            accounts=accounts,
+            recent_accounts=self.recent_accounts,
+            get_selected=lambda: self.selected_from_account,
+            set_selected=self._set_from_account,
+            account_currencies=self.account_currencies,
+            placeholder="Select Source Account (Transfer From)...",
+        )
+        self.to_picker = AccountPicker(
+            accounts=accounts,
+            recent_accounts=self.recent_accounts,
+            get_selected=lambda: self.selected_to_account,
+            set_selected=self._set_to_account,
+            account_currencies=self.account_currencies,
+            placeholder="Select Destination Account (Transfer To)...",
+            excluded=lambda: self.selected_from_account,
+        )
 
         # Buttons
         self.confirm_btn = discord.ui.Button(
@@ -230,203 +207,39 @@ class TransferView(discord.ui.View):
 
     def rebuild_items(self):
         """
-        Dynamically rebuilds the view components.
-        Flow:
-          1. Category dropdown (if not yet chosen)
-          2. From Account dropdown(s) (if not yet chosen)
-          3. To Account dropdown(s) (if From Account is chosen, but To Account is not yet chosen)
-          4. Action Buttons (Confirm, Set Target Amount [if cross-currency], Date, Change Dropdowns, Cancel)
-        Guarantees total action rows never exceed Discord's 5-row limit.
+        Input: none.
+        Output: none; lays out category, source, destination and the buttons. Every
+        dropdown stays on screen and marks its current value, so nothing disappears,
+        and the four rows stay inside Discord's five-row limit.
         """
+        self._reconcile_target_amount()
         self.clear_items()
-        current_row = 0
 
-        # Auto-match target amount if same currency and not set yet
-        if self.selected_from_account and self.selected_to_account:
-            from_curr = self.get_account_currency(self.selected_from_account)
-            to_curr = self.get_account_currency(self.selected_to_account)
-            if from_curr == to_curr and self.target_amount is None:
-                self.target_amount = self.amount
+        for option in self.category_select.options:
+            option.default = option.value == self.selected_category
+        self.category_select.row = 0
+        self.add_item(self.category_select)
 
-        # 1. Category Select, kept on screen while its value is only a suggestion so it
-        # can be changed; the suggested option is marked as the current choice.
-        if not self.selected_category or self.category_is_suggested:
-            for option in self.category_select.options:
-                option.default = option.value == self.selected_category
-            self.category_select.row = current_row
-            self.add_item(self.category_select)
-            current_row += 1
+        self.from_picker.row = 1
+        self.from_picker.refresh()
+        self.add_item(self.from_picker)
 
-        # 2. From Account Select
-        if not self.selected_from_account:
-            recent_set = {a.lower() for a in self.recent_accounts}
-            account_lookup = {acc.lower(): acc for acc in self.accounts}
-            valid_recents = [account_lookup[a.lower()] for a in self.recent_accounts if a.lower() in account_lookup]
-            rest_accounts = [acc for acc in self.accounts if acc.lower() not in recent_set]
+        self.to_picker.row = 2
+        self.to_picker.refresh()
+        self.add_item(self.to_picker)
 
-            # if there are both recents and rest accounts
-            if valid_recents and rest_accounts:
-                sel1 = TransferAccountSelect(
-                    valid_recents,
-                    placeholder="⚡ Recent Accounts (Transfer From)...",
-                    account_currencies=self.account_currencies,
-                    is_from=True,
-                )
-                sel1.row = current_row
-                self.add_item(sel1)
-                current_row += 1
-
-                sel2 = TransferAccountSelect(
-                    rest_accounts,
-                    placeholder="📂 Other Accounts (Transfer From)...",
-                    account_currencies=self.account_currencies,
-                    is_from=True,
-                )
-                sel2.row = current_row
-                self.add_item(sel2)
-                current_row += 1
-            # if there are only recent accounts
-            elif valid_recents and not rest_accounts:
-                sel = TransferAccountSelect(
-                    valid_recents,
-                    placeholder="Select Source Account (Transfer From)...",
-                    account_currencies=self.account_currencies,
-                    is_from=True,
-                )
-                sel.row = current_row
-                self.add_item(sel)
-                current_row += 1
-            # if there are no recent accounts, just create a single dropdown
-            else:
-                # if there are too many accounts to fit in one dropdown, split them into two
-                if len(self.accounts) <= 25:
-                    sel = TransferAccountSelect(
-                        self.accounts,
-                        placeholder="Select Source Account (Transfer From)...",
-                        account_currencies=self.account_currencies,
-                        is_from=True,
-                    )
-                    sel.row = current_row
-                    self.add_item(sel)
-                    current_row += 1
-                # if there are too many accounts (>25), split them into two dropdowns
-                else:
-                    split_idx = (len(self.accounts) + 1) // 2
-                    p1 = self.accounts[:split_idx]
-                    p2 = self.accounts[split_idx:]
-                    sel1 = TransferAccountSelect(
-                        p1,
-                        f"Transfer From (1 - {len(p1)})...",
-                        self.account_currencies,
-                        is_from=True,
-                    )
-                    sel1.row = current_row
-                    self.add_item(sel1)
-                    current_row += 1
-
-                    sel2 = TransferAccountSelect(
-                        p2,
-                        f"Transfer From ({len(p1)+1} - {len(self.accounts)})...",
-                        self.account_currencies,
-                        is_from=True,
-                    )
-                    sel2.row = current_row
-                    self.add_item(sel2)
-                    current_row += 1
-
-        # 3. To Account Select (only after From Account is chosen)
-        elif not self.selected_to_account:
-            to_candidates = [a for a in self.accounts if a != self.selected_from_account]
-            recent_set = {a.lower() for a in self.recent_accounts}
-            account_lookup = {acc.lower(): acc for acc in to_candidates}
-            valid_recents = [account_lookup[a.lower()] for a in self.recent_accounts if a.lower() in account_lookup]
-            rest_accounts = [acc for acc in to_candidates if acc.lower() not in recent_set]
-
-            # if there are both recents and rest accounts
-            if valid_recents and rest_accounts:
-                sel1 = TransferAccountSelect(
-                    valid_recents,
-                    placeholder="⚡ Recent Accounts (Transfer To)...",
-                    account_currencies=self.account_currencies,
-                    is_from=False,
-                )
-                sel1.row = current_row
-                self.add_item(sel1)
-                current_row += 1
-
-                sel2 = TransferAccountSelect(
-                    rest_accounts,
-                    placeholder="📂 Other Accounts (Transfer To)...",
-                    account_currencies=self.account_currencies,
-                    is_from=False,
-                )
-                sel2.row = current_row
-                self.add_item(sel2)
-                current_row += 1
-            # if there are only recent accounts
-            elif valid_recents and not rest_accounts:
-                sel = TransferAccountSelect(
-                    valid_recents,
-                    placeholder="Select Destination Account (Transfer To)...",
-                    account_currencies=self.account_currencies,
-                    is_from=False,
-                )
-                sel.row = current_row
-                self.add_item(sel)
-                current_row += 1
-            # if there are no recent accounts, just create a single dropdown
-            else:
-                # if there are too many accounts to fit in one dropdown, split them into two
-                if len(to_candidates) <= 25:
-                    sel = TransferAccountSelect(
-                        to_candidates,
-                        placeholder="Select Destination Account (Transfer To)...",
-                        account_currencies=self.account_currencies,
-                        is_from=False,
-                    )
-                    sel.row = current_row
-                    self.add_item(sel)
-                    current_row += 1
-                # if there are too many accounts (>25), split them into two dropdowns
-                else:
-                    split_idx = (len(to_candidates) + 1) // 2
-                    p1 = to_candidates[:split_idx]
-                    p2 = to_candidates[split_idx:]
-                    sel1 = TransferAccountSelect(
-                        p1,
-                        f"Transfer To (1 - {len(p1)})...",
-                        self.account_currencies,
-                        is_from=False,
-                    )
-                    sel1.row = current_row
-                    self.add_item(sel1)
-                    current_row += 1
-
-                    sel2 = TransferAccountSelect(
-                        p2,
-                        f"Transfer To ({len(p1)+1} - {len(to_candidates)})...",
-                        self.account_currencies,
-                        is_from=False,
-                    )
-                    sel2.row = current_row
-                    self.add_item(sel2)
-                    current_row += 1
-
-        # 4. Action Buttons row
         currencies_differ = self.are_currencies_different()
         is_target_ready = (not currencies_differ) or (self.target_amount is not None)
-        is_ready = bool(
+        self.confirm_btn.disabled = not (
             self.selected_category
             and self.selected_from_account
             and self.selected_to_account
             and is_target_ready
         )
 
-        self.confirm_btn.row = current_row
-        self.confirm_btn.disabled = not is_ready
+        self.confirm_btn.row = 3
         self.add_item(self.confirm_btn)
 
-        # Cross-currency Target Amount Button
         if self.selected_to_account and currencies_differ:
             to_curr = self.get_account_currency(self.selected_to_account)
             if self.target_amount is None:
@@ -435,19 +248,51 @@ class TransferView(discord.ui.View):
             else:
                 self.target_amount_btn.label = f"💱 Target: {format_currency_amount(self.target_amount, to_curr)}"
                 self.target_amount_btn.style = discord.ButtonStyle.secondary
-            self.target_amount_btn.row = current_row
+            self.target_amount_btn.row = 3
             self.add_item(self.target_amount_btn)
 
-        self.date_btn.row = current_row
         self.date_btn.label = self._format_date_label()
-        self.add_item(self.date_btn)
+        for item in (self.date_btn, self.reset_btn, self.cancel_btn):
+            item.row = 3
+            self.add_item(item)
 
-        if self.selected_category or self.selected_from_account or self.selected_to_account:
-            self.reset_btn.row = current_row
-            self.add_item(self.reset_btn)
+    def _set_from_account(self, account: str) -> None:
+        """
+        Input: the account picked as the transfer source.
+        Output: none; records it, drops a destination that now equals the source and
+        re-checks the currency pair.
+        """
+        self.selected_from_account = account
+        if (self.selected_to_account or "").strip().lower() == account.strip().lower():
+            self.selected_to_account = None
+            self.target_amount = None
+        self._reconcile_target_amount()
 
-        self.cancel_btn.row = current_row
-        self.add_item(self.cancel_btn)
+    def _set_to_account(self, account: str) -> None:
+        """
+        Input: the account picked as the transfer destination.
+        Output: none; records it and re-checks the currency pair.
+        """
+        self.selected_to_account = account
+        self._reconcile_target_amount()
+
+    def _reconcile_target_amount(self) -> None:
+        """
+        Input: none; reads the picked accounts.
+        Output: none; fills target_amount with the source amount when both currencies
+        match, and clears a copied amount when they differ so the 💱 modal supplies it.
+        """
+        if not (self.selected_from_account and self.selected_to_account):
+            return
+        same_currency = (
+            self.get_account_currency(self.selected_from_account)
+            == self.get_account_currency(self.selected_to_account)
+        )
+        if same_currency:
+            if self.target_amount is None:
+                self.target_amount = self.amount
+        elif self.target_amount == self.amount:
+            self.target_amount = None
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author.id:
@@ -600,6 +445,8 @@ class TransferView(discord.ui.View):
         self.selected_from_account = None
         self.selected_to_account = None
         self.target_amount = None
+        self.from_picker.reset()
+        self.to_picker.reset()
         self.rebuild_items()
         await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)
 

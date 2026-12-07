@@ -1,6 +1,8 @@
 from typing import Callable, Dict, List, Optional
 import discord
 
+from src.bot.ui.account_select import AccountPicker
+
 from src.core.formatting import format_currency_amount
 from src.core.utils import get_current_date, get_current_datetime, parse_date_input
 
@@ -51,35 +53,6 @@ class IncomeCategorySelect(discord.ui.Select):
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
 
-class IncomeAccountSelect(discord.ui.Select):
-    def __init__(
-        self,
-        accounts: List[str],
-        placeholder: str = "Select Destination Account (Deposit To)...",
-        account_currencies: Optional[Dict[str, str]] = None,
-    ):
-        options = [
-            discord.SelectOption(
-                label=acc[:100],
-                value=acc,
-                description=f"Currency: {account_currencies.get(acc, 'EUR')}" if account_currencies else None,
-            )
-            for acc in accounts[:25]
-        ]
-        super().__init__(
-            placeholder=placeholder,
-            min_values=1,
-            max_values=1,
-            options=options,
-        )
-
-    async def callback(self, interaction: discord.Interaction):
-        view: IncomeView = self.view  # type: ignore
-        view.selected_account = self.values[0]
-        view.rebuild_items()
-        await interaction.response.edit_message(embed=view.build_embed(), view=view)
-
-
 class IncomeView(discord.ui.View):
     def __init__(
         self,
@@ -100,7 +73,6 @@ class IncomeView(discord.ui.View):
         self.description = description
         self.amount = amount
         self.categories = categories
-        self.accounts = accounts
         self.account_currencies = account_currencies or {}
         self.recent_accounts: List[str] = recent_accounts or []
         self.on_confirm_callback = on_confirm_callback
@@ -116,60 +88,15 @@ class IncomeView(discord.ui.View):
         # Category dropdown
         self.category_select = IncomeCategorySelect(categories)
 
-        # Destination Account dropdown(s) based on recently used accounts
-        recent_set = {a.lower() for a in self.recent_accounts}
-        account_lookup = {acc.lower(): acc for acc in accounts}
-        valid_recents = [account_lookup[a.lower()] for a in self.recent_accounts if a.lower() in account_lookup]
-        rest_accounts = [acc for acc in accounts if acc.lower() not in recent_set]
-
-        # if there are both recent and rest accounts, create two dropdowns
-        if valid_recents and rest_accounts:
-            self.account_select = None
-            self.acc_select_1 = IncomeAccountSelect(
-                valid_recents,
-                placeholder="⚡ Recent Accounts (Deposit To)...",
-                account_currencies=self.account_currencies,
-            )
-            self.acc_select_2 = IncomeAccountSelect(
-                rest_accounts,
-                placeholder="📂 Other Accounts...",
-                account_currencies=self.account_currencies,
-            )
-        # if there are only recent accounts
-        elif valid_recents and not rest_accounts:
-            self.account_select = IncomeAccountSelect(
-                valid_recents,
-                placeholder="Select Destination Account (Deposit To)...",
-                account_currencies=self.account_currencies,
-            )
-            self.acc_select_1 = None
-            self.acc_select_2 = None
-        else:
-            # if there are no recent accounts, just create a single dropdown
-            if len(accounts) <= 25:
-                self.account_select = IncomeAccountSelect(
-                    accounts,
-                    placeholder="Select Destination Account (Deposit To)...",
-                    account_currencies=self.account_currencies,
-                )
-                self.acc_select_1 = None
-                self.acc_select_2 = None
-            # if there are too many accounts (>25), split them into two dropdowns
-            else:
-                split_idx = (len(accounts) + 1) // 2
-                part1 = accounts[:split_idx]
-                part2 = accounts[split_idx:]
-                self.account_select = None
-                self.acc_select_1 = IncomeAccountSelect(
-                    part1,
-                    f"Select Account (1 - {len(part1)})...",
-                    account_currencies=self.account_currencies,
-                )
-                self.acc_select_2 = IncomeAccountSelect(
-                    part2,
-                    f"Select Account ({len(part1)+1} - {len(accounts)})...",
-                    account_currencies=self.account_currencies,
-                )
+        # One dropdown per side: recent accounts first, the rest behind a sentinel.
+        self.account_picker = AccountPicker(
+            accounts=accounts,
+            recent_accounts=self.recent_accounts,
+            get_selected=lambda: self.selected_account,
+            set_selected=self._set_account,
+            account_currencies=self.account_currencies,
+            placeholder="Select Destination Account (Deposit To)...",
+        )
 
         # Buttons
         self.confirm_btn = discord.ui.Button(
@@ -219,53 +146,34 @@ class IncomeView(discord.ui.View):
 
     def rebuild_items(self):
         """
-        Dynamically rebuilds the view components.
-        When a dropdown is selected, it is removed from the view to keep it compact.
+        Input: none.
+        Output: none; lays out the message with both dropdowns and the buttons. Every
+        dropdown stays on screen and marks its current value, so nothing disappears
+        when the user picks something.
         """
         self.clear_items()
-        current_row = 0
 
-        # The category select stays on screen while its value is only a suggestion, so
-        # it can be changed; the suggested option is marked as the current choice.
-        if not self.selected_category or self.category_is_suggested:
-            for option in self.category_select.options:
-                option.default = option.value == self.selected_category
-            self.category_select.row = current_row
-            self.add_item(self.category_select)
-            current_row += 1
+        for option in self.category_select.options:
+            option.default = option.value == self.selected_category
+        self.category_select.row = 0
+        self.add_item(self.category_select)
 
-        # Only display account select(s) if not yet chosen
-        if not self.selected_account:
-            if self.account_select:
-                self.account_select.row = current_row
-                self.add_item(self.account_select)
-                current_row += 1
-            else:
-                if self.acc_select_1:
-                    self.acc_select_1.row = current_row
-                    self.add_item(self.acc_select_1)
-                    current_row += 1
-                if self.acc_select_2:
-                    self.acc_select_2.row = current_row
-                    self.add_item(self.acc_select_2)
-                    current_row += 1
+        self.account_picker.row = 1
+        self.account_picker.refresh()
+        self.add_item(self.account_picker)
 
-        # Action Buttons row
-        is_ready = bool(self.selected_category and self.selected_account)
-        self.confirm_btn.row = current_row
-        self.confirm_btn.disabled = not is_ready
-        self.add_item(self.confirm_btn)
-
-        self.date_btn.row = current_row
+        self.confirm_btn.disabled = not (self.selected_category and self.selected_account)
         self.date_btn.label = self._format_date_label()
-        self.add_item(self.date_btn)
+        for item in (self.confirm_btn, self.date_btn, self.reset_btn, self.cancel_btn):
+            item.row = 2
+            self.add_item(item)
 
-        if self.selected_category or self.selected_account:
-            self.reset_btn.row = current_row
-            self.add_item(self.reset_btn)
-
-        self.cancel_btn.row = current_row
-        self.add_item(self.cancel_btn)
+    def _set_account(self, account: str) -> None:
+        """
+        Input: the account picked in the dropdown.
+        Output: none; records it as the account this income was deposited into.
+        """
+        self.selected_account = account
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author.id:
@@ -356,6 +264,7 @@ class IncomeView(discord.ui.View):
         self.selected_category = None
         self.category_is_suggested = False
         self.selected_account = None
+        self.account_picker.reset()
         self.rebuild_items()
         await interaction.response.edit_message(embed=self.build_embed(status="pending"), view=self)
 

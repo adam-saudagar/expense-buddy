@@ -6,8 +6,9 @@ from src.core.money import is_zero
 from src.models.account import Account, AccountKind
 from src.models.transaction import BudgetSnapshot, Transaction, TransactionKind
 
-# Accounts whose positive balance means money is owed rather than held.
-_AMOUNT_DUE_KINDS = (AccountKind.RECEIVABLE, AccountKind.PAYABLE)
+# Accounts whose positive balance means money is owed rather than held. Their balance also
+# moves the opposite way to cash: lending grows a receivable, taking money grows a payable.
+AMOUNT_DUE_KINDS = (AccountKind.RECEIVABLE, AccountKind.PAYABLE)
 
 
 @dataclass(frozen=True)
@@ -93,7 +94,7 @@ class Perspective(Enum):
         Output: the balance as-is for the admin; negated for a viewer's receivable or
         payable account, where a positive balance is money owed rather than held.
         """
-        if self is Perspective.VIEWER and account.kind in _AMOUNT_DUE_KINDS:
+        if self is Perspective.VIEWER and account.kind in AMOUNT_DUE_KINDS:
             return -account.balance
         return account.balance
 
@@ -106,7 +107,7 @@ class Perspective(Enum):
         balances for the admin.
         """
         is_admin = self is Perspective.ADMIN
-        amount_due = account.kind in _AMOUNT_DUE_KINDS
+        amount_due = account.kind in AMOUNT_DUE_KINDS
         is_positive_good = True if is_admin else not amount_due
         balance = account.balance
 
@@ -154,11 +155,11 @@ class Perspective(Enum):
             return "transfer"
         if is_to:
             kind = kinds.get(tx.to_account.lower(), AccountKind.CURRENT)
-            if self is Perspective.VIEWER and kind in _AMOUNT_DUE_KINDS:
+            if self is Perspective.VIEWER and kind in AMOUNT_DUE_KINDS:
                 return "outgoing"
             return "incoming"
         kind = kinds.get(tx.from_account.lower(), AccountKind.CURRENT)
-        if self is Perspective.VIEWER and kind in _AMOUNT_DUE_KINDS:
+        if self is Perspective.VIEWER and kind in AMOUNT_DUE_KINDS:
             return "incoming"
         return "outgoing"
 

@@ -2,7 +2,8 @@ from typing import List, Optional, Tuple
 
 from src.core.money import is_zero
 from src.models.analytics import CurrencyTotal, CurrencyTotals
-from src.models.perspective import AccountView, Perspective
+from src.models.perspective import AccountView, Perspective, TransactionView
+from src.web.history import TransactionRow
 
 
 def filter_active_accounts(accounts: List[AccountView]) -> List[AccountView]:
@@ -69,35 +70,37 @@ def compute_currency_totals(accounts: List[AccountView], perspective: Perspectiv
 
 
 def filter_and_paginate_transactions(
-    all_txs: list,
+    rows: List[TransactionRow],
     q: Optional[str] = None,
     account: Optional[str] = None,
     direction: Optional[str] = None,
     page: int = 1,
     per_page: int = 25,
-) -> Tuple[List[dict], int, int, int]:
+) -> Tuple[List[TransactionRow], int, int, int]:
     """
-    Filters transactions by account, direction, and full-text search query.
-    Returns: (paginated_transactions, total_count, total_pages, current_page)
+    Filters rows by account, direction and full-text search, then pages them.
+    Input: annotated rows plus the filter values and page size.
+    Output: (page rows, total_count, total_pages, current_page).
     """
-    filtered = all_txs
+    filtered = rows
     if account and account.strip():
         acc_lower = account.strip().lower()
         filtered = [
-            tx for tx in filtered
-            if tx.viewer_account.lower() == acc_lower or acc_lower in tx.display_account.lower()
+            row for row in filtered
+            if row.transaction.viewer_account.lower() == acc_lower
+            or acc_lower in row.transaction.display_account.lower()
         ]
     if direction and direction.strip():
         dir_lower = direction.strip().lower()
-        filtered = [tx for tx in filtered if tx.direction.lower() == dir_lower]
+        filtered = [row for row in filtered if row.transaction.direction.lower() == dir_lower]
     if q and q.strip():
         search_terms = q.strip().lower().split()
 
-        def matches(tx):
+        def matches(tx: TransactionView) -> bool:
             content = f"{tx.description} {tx.category} {tx.date} {tx.display_account}".lower()
             return all(term in content for term in search_terms)
 
-        filtered = [tx for tx in filtered if matches(tx)]
+        filtered = [row for row in filtered if matches(row.transaction)]
 
     total_count = len(filtered)
     total_pages = max(1, (total_count + per_page - 1) // per_page)

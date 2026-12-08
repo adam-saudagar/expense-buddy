@@ -1,0 +1,136 @@
+import re
+from dataclasses import replace
+
+from src.models.account import AccountKind
+from src.models.perspective import Perspective
+from src.web.helpers import filter_and_paginate_transactions
+from src.web.history import annotate_running_balances
+from src.web.templates import templates
+
+# One receivable account ("Friend Loan": money bob owes alice) and five rows, all in
+# tests/fixtures/running_balance/. The figures and colours below are worked out by hand
+# from the perspective rules, not recorded from output.
+#
+#   2026-12-01  lend 75 (expense)         0 + 75 =  75   red    bob owes
+#   2026-12-02  bob repays 25 (income)    75 - 25 =  50   red
+#   2026-12-03  lend 10 (expense)         50 + 10 =  60   red
+#   2026-12-04  bob repays 75 (income)    60 - 75 = -15   green  bob has overpaid
+#   2026-12-05  bob repays 25 (income)   -15 - 25 = -40   green
+#
+# A viewer reads an amount-due account backwards, so lending raises what bob owes and a
+# repayment lowers it. Those figures are the account's own, so the admin reading the same
+# workbook sees the same numbers; only the colours differ, because the admin's positive
+# receivable is an asset. The card ends on the workbook's stored balance, -40, which is a
+# credit for the viewer and an overpayment for the admin.
+
+# The Balance cell is the only span carrying these three classes together.
+BALANCE_CELL = re.compile(
+    r'<span class="font-semibold text-xs tracking-tight (text-[a-z]+-\d+)">\s*([^<]+?)\s*</span>'
+)
+
+
+def _series(service):
+    """
+    Input: the running-balance fixture service.
+    Output: (the receivable account, its rows annotated with that account's running
+    balance), built through the same service calls the dashboard route makes.
+    """
+    accounts = service.get_viewer_accounts("alice")
+    loan = next(account for account in accounts if account.name == "Friend Loan")
+    views = service.get_viewer_transactions(["Friend Loan"], is_admin=False)
+    return loan, annotate_running_balances(views, loan)
+
+
+def _balance_cells(rows, loan, perspective: Perspective = Perspective.VIEWER):
+    """
+    Input: annotated rows, the account they belong to and the perspective to read from.
+    Output: [(colour class, rendered text)] for every Balance cell, in table order.
+    """
+    page, total, pages, current = filter_and_paginate_transactions(rows, account="Friend Loan")
+    html = templates.env.get_template("partials/transactions_table.html").render(
+        transactions=page,
+        total_count=total,
+        total_pages=pages,
+        current_page=current,
+        query="",
+        selected_account="Friend Loan",
+        selected_direction="",
+        is_admin=perspective is Perspective.ADMIN,
+        viewer="alice",
+        balance_account=perspective.account_view(loan),
+    )
+    return BALANCE_CELL.findall(html)
+
+
+def test_receivable_balance_column_is_red_while_money_is_owed(running_balance_service):
+    """The history table's Balance column runs red over the series, green once overpaid."""
+    loan, rows = _series(running_balance_service)
+    assert loan.kind is AccountKind.RECEIVABLE          # the classification sheet reached the model
+    assert len(rows) == 5
+
+    # the table hands rows over newest first, so reversing them gives the sheet's order
+    assert [row.balance for row in reversed(rows)] == [75.0, 50.0, 60.0, -15.0, -40.0]
+
+    # one cell per history row, newest first; the value is the balance after that row
+    assert _balance_cells(rows, loan) == [
+        ("text-emerald-400", "€40.00"),   # overpaid -> credit, green
+        ("text-emerald-400", "€15.00"),
+        ("text-rose-400", "€60.00"),      # still owed -> red
+        ("text-rose-400", "€50.00"),
+        ("text-rose-400", "€75.00"),
+    ]
+
+
+def test_balance_column_does_not_depend_on_the_perspective(running_balance_service):
+    """The admin reads the same balances; only the colour rule flips."""
+    _, viewer_rows = _series(running_balance_service)
+    accounts = running_balance_service.get_viewer_accounts("alice")
+    loan = next(account for account in accounts if account.name == "Friend Loan")
+    admin_rows = annotate_running_balances(
+        running_balance_service.get_viewer_transactions(["Friend Loan"], is_admin=True), loan
+    )
+
+    assert [row.balance for row in admin_rows] == [row.balance for row in viewer_rows]
+
+    # an admin's positive receivable is an asset, so the colours are the mirror image
+    assert _balance_cells(admin_rows, loan, Perspective.ADMIN) == [
+        ("text-rose-400", "-€40.00"),
+        ("text-rose-400", "-€15.00"),
+        ("text-emerald-400", "€60.00"),
+        ("text-emerald-400", "€50.00"),
+        ("text-emerald-400", "€75.00"),
+    ]
+
+
+def test_receivable_card_is_red_while_money_is_owed(running_balance_service):
+    """The account tile reads the same way: owed is red, an overpayment is green."""
+    loan, _ = _series(running_balance_service)
+
+    owed = Perspective.VIEWER.account_view(replace(loan, balance=75.0))
+    assert (owed.color, owed.status_label, owed.is_positive_good) == ("rose", "Amount Due", False)
+
+    assert loan.balance == -40.0                       # where the series ends
+    ended = Perspective.VIEWER.account_view(loan)
+    assert (ended.color, ended.status_label) == ("emerald", "Credit / Overpaid")
+
+
+def test_balance_column_disappears_without_an_account_filter(running_balance_service):
+    """No account filter means no Balance column and no balances attached."""
+    _, rows = _series(running_balance_service)
+    unannotated = annotate_running_balances([row.transaction for row in rows], None)
+    assert all(row.balance is None for row in unannotated)
+
+    html = templates.env.get_template("partials/transactions_table.html").render(
+        transactions=unannotated,
+        total_count=len(unannotated),
+        total_pages=1,
+        current_page=1,
+        query="",
+        selected_account="",
+        selected_direction="",
+        is_admin=False,
+        viewer="alice",
+        balance_account=None,
+    )
+    assert ">Balance</th>" not in html
+    assert BALANCE_CELL.findall(html) == []

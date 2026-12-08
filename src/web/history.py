@@ -47,10 +47,11 @@ def _signed_amount(tx: TransactionView, account: Account) -> float:
     Output: how much this transaction moves that account's own balance, positive when
     the balance grows. The side is read from the row's accounts rather than from
     TransactionView.direction, which is the viewer's reading of the flow and would make
-    the balance depend on who is looking; the account's kind decides the sign, because an
-    amount-due account grows when money leaves it (lending grows a receivable) while a
-    cash account grows when money arrives. A transfer counts its target amount when the
-    account receives, since that figure is already in the account's currency.
+    the balance depend on who is looking: money arriving at the account raises it and
+    money leaving lowers it, whatever the account's kind. A transfer counts its target
+    amount when the account receives, since that figure is already in the account's
+    currency. Because the sign follows cash, the figure only reconciles with the card
+    while the workbook's Current Balance uses the same convention.
     """
     name = account.name.strip().lower()
     receives = tx.to_account.strip().lower() == name

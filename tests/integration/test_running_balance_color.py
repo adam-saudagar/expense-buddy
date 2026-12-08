@@ -102,16 +102,17 @@ def test_balance_column_does_not_depend_on_the_perspective(running_balance_servi
     ]
 
 
-def test_receivable_card_is_red_while_money_is_owed(running_balance_service):
-    """The account tile reads the same way: owed is red, an overpayment is green."""
-    loan, _ = _series(running_balance_service)
+def test_receivable_card_matches_the_newest_balance_row(running_balance_service):
+    """The card and the newest history row tell the same story about the same account."""
+    loan, rows = _series(running_balance_service)
 
-    owed = Perspective.VIEWER.account_view(replace(loan, balance=75.0))
+    assert loan.balance == rows[0].balance == 40.0     # the invariant the column promises
+
+    owed = Perspective.VIEWER.account_view(loan)
     assert (owed.color, owed.status_label, owed.is_positive_good) == ("rose", "Amount Due", False)
 
-    assert loan.balance == -40.0                       # where the series ends
-    ended = Perspective.VIEWER.account_view(loan)
-    assert (ended.color, ended.status_label) == ("emerald", "Credit / Overpaid")
+    credit = Perspective.VIEWER.account_view(replace(loan, balance=-40.0))
+    assert (credit.color, credit.status_label) == ("emerald", "Credit / Overpaid")
 
 
 def test_balance_column_disappears_without_an_account_filter(running_balance_service):

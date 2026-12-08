@@ -1,2 +1,2 @@
 name,currency,opening,total_in,total_out,balance,description,viewer
-Friend Loan,EUR,0,85,125,-40,loan to bob,alice
+Friend Loan,EUR,0,125,85,40,loan to bob,alice

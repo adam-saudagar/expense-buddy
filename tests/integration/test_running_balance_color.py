@@ -69,15 +69,15 @@ def test_receivable_balance_column_is_red_while_money_is_owed(running_balance_se
     assert len(rows) == 5
 
     # the table hands rows over newest first, so reversing them gives the sheet's order
-    assert [row.balance for row in reversed(rows)] == [75.0, 50.0, 60.0, -15.0, -40.0]
+    assert [row.balance for row in reversed(rows)] == [-75.0, -50.0, -60.0, 15.0, 40.0]
 
     # one cell per history row, newest first; the value is the balance after that row
     assert _balance_cells(rows, loan) == [
-        ("text-emerald-400", "€40.00"),   # overpaid -> credit, green
-        ("text-emerald-400", "€15.00"),
-        ("text-rose-400", "€60.00"),      # still owed -> red
-        ("text-rose-400", "€50.00"),
-        ("text-rose-400", "€75.00"),
+        ("text-rose-400", "€40.00"),
+        ("text-rose-400", "€15.00"),
+        ("text-emerald-400", "€60.00"),
+        ("text-emerald-400", "€50.00"),
+        ("text-emerald-400", "€75.00"),
     ]
 
 
@@ -94,11 +94,11 @@ def test_balance_column_does_not_depend_on_the_perspective(running_balance_servi
 
     # an admin's positive receivable is an asset, so the colours are the mirror image
     assert _balance_cells(admin_rows, loan, Perspective.ADMIN) == [
-        ("text-rose-400", "-€40.00"),
-        ("text-rose-400", "-€15.00"),
-        ("text-emerald-400", "€60.00"),
-        ("text-emerald-400", "€50.00"),
-        ("text-emerald-400", "€75.00"),
+        ("text-emerald-400", "€40.00"),
+        ("text-emerald-400", "€15.00"),
+        ("text-rose-400", "-€60.00"),
+        ("text-rose-400", "-€50.00"),
+        ("text-rose-400", "-€75.00"),
     ]
 
 

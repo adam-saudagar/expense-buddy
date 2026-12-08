@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from src.models.account import Account
-from src.models.perspective import AMOUNT_DUE_KINDS, TransactionView
+from src.models.perspective import TransactionView
 
 
 @dataclass(frozen=True)
@@ -59,8 +59,7 @@ def _signed_amount(tx: TransactionView, account: Account) -> float:
         return 0.0
 
     incoming = tx.target_amount if (receives and tx.target_amount > 0) else tx.amount
-    grows_when_arriving = account.kind not in AMOUNT_DUE_KINDS
-    return incoming if receives == grows_when_arriving else -incoming
+    return incoming if receives else -incoming
 
 
 def annotate_running_balances(

@@ -23,6 +23,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - ONLY implement in steps and wait until the previous step is verified before moving to next steps.
   - Labels: priority is `must-fix`, `should-fix` or `nice-to-have`; type is `security`, `refactor` or `needs-verification`.
 - **Never commit or push unless explicitly asked.** Leave every change in the working tree, show the diff, and wait for review. The human commits.
+- **Never revert a change the human made.** If a change looks wrong, say what you think is wrong and ask about it — the reasoning behind it may not be visible in the diff.
 - **Start every commit subject with the ticket**, as `#6 parse balances through one helper`. The subject is the only line visible in `git log --oneline` and on GitHub's commit list, so an id anywhere else is invisible. Tickets are closed by hand, so no `Closes` keyword is needed. A commit spanning several tickets names each one. A commit that advances no ticket — a documentation, config or tooling change — carries no id; do not borrow one.
 - **Cite code with a permalink, never a bare line number.** In issues, pull requests and review comments, link code as `[src/core/config.py:27](https://github.com/adam-saudagar/expense-buddy/blob/<full-sha>/src/core/config.py#L27)`; ranges use `#L8-L14`. Always use the full 40-character commit SHA of the commit the finding was written against, so the reference stays correct after the code changes. Gitignored files such as `.env` cannot be linked — name them in prose instead.
 

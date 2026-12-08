@@ -135,7 +135,8 @@ async def partial_category_transactions(
 
     # A group_key selects one merged group by its normalised key, recomputed here from
     # the same filtered set so the grouping the reader clicked is the grouping it gets.
-    groups = group_by_description(filtered)
+    # The alias table is read per request but cached, so naming a merge costs nothing.
+    groups = group_by_description(filtered, excel_service.get_description_aliases())
     selected = None
     if group_key:
         wanted = group_key.strip().lower()

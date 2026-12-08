@@ -28,3 +28,10 @@ TRANSACTIONS: Final[dict[str, int]] = {
     "sheet_eur": 17,
     "allowance": 18,
 }
+
+# Column A names a description as it appears in Transactions; column B the group that
+# description belongs to, i.e. the label the category drill-down merges it under.
+DESCRIPTION_ALIASES: Final[dict[str, int]] = {
+    "description": 0,
+    "group": 1,
+}

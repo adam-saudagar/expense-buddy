@@ -65,6 +65,7 @@ The OneDrive sheet requires these tables:
 - `Accounts`: `[Account Name, Currency, Initial, Total In, Total Out, Current Balance, Description, Viewer]`
 - `Transactions`: `[Date, Description, Type, Category, From Account, To Account, Amount, Target Amount, ...]`
 - `Viewers`: `[Username, Password]` for portal auth.
+- `DescriptionAliases` (optional): `[Description, Group]` — folds description variants into one row in the category drill-down, so `McD` can show under `McDonald's`. Matching ignores case, punctuation and trailing digits; the first row wins for a repeated `Description`, and an aliased group never fuzzy-merges with anything else. A workbook without this table is fine — the drill-down falls back to grouping by description similarity (`group_by_description`).
 - `CurrentTable`, `RecievableTable`, `PayableTable`, `SavingTable` — account classifications.
 
 **Every column position lives in `src/models/columns.py`** (`ACCOUNTS`, `TRANSACTIONS`, ...). Graph returns a table row as a plain list, so every read is positional: declare a new table's map there and nowhere else, and read it with `cell(row, MAP["key"])`. That is what keeps a column inserted in Excel from silently shifting a balance into the wrong field (see #8) — if the workbook's order changes, that module is the single place to correct it.

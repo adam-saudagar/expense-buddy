@@ -514,17 +514,101 @@ def _same_spend(normalised_a: str, normalised_b: str) -> bool:
     return (2 * matched) / (len(words_a) + len(words_b)) >= _WORD_OVERLAP
 
 
-def group_by_description(transactions: List[TransactionView]) -> List[DescriptionGroup]:
+def _build_group(key: str, rows: List[TransactionView], label: Optional[str] = None) -> DescriptionGroup:
+    """
+    Input: the bucket key, the transactions belonging to it, and the label to draw when
+    the reader named one (an alias table's Group).
+    Output: one DescriptionGroup, its transactions largest first and its figures summed.
+    Without a given label the row draws the spelling the ledger mostly uses; ties go to
+    the spelling carrying more money, then alphabetically, so the label is stable run to
+    run.
+    """
+    rows = list(rows)
+    # Largest first; equal amounts fall back to the newer transaction (the second sort
+    # is stable, so the date order survives the amount pass).
+    rows.sort(key=lambda tx: tx.date, reverse=True)
+    rows.sort(key=lambda tx: -float(tx.amount_eur or 0.0))
+
+    if not label:
+        counts: Dict[str, int] = {}
+        totals: Dict[str, float] = {}
+        for tx in rows:
+            spelling = tx.description.strip()
+            counts[spelling] = counts.get(spelling, 0) + 1
+            totals[spelling] = totals.get(spelling, 0.0) + float(tx.amount_eur or 0.0)
+        label = sorted(counts, key=lambda s: (-counts[s], -round(totals[s], 2), s))[0]
+
+    return DescriptionGroup(
+        label=label,
+        key=key,
+        count=len(rows),
+        total_eur=round(sum(float(tx.amount_eur or 0.0) for tx in rows), 2),
+        last_date=max(tx.date for tx in rows),
+        transactions=rows,
+    )
+
+
+def _aliased_groups(
+    transactions: List[TransactionView],
+    aliases: List[Tuple[str, str]],
+) -> Tuple[List[DescriptionGroup], List[TransactionView]]:
+    """
+    Input: the transactions for one category and the reader's (Description, Group) pairs.
+    Output: the groups the alias table names, plus the transactions no alias covers. A
+    transaction joins a group when its own description is listed, or when it is already
+    spelled like a group's name — so 'Amazon' joins the 'Amazon' group instead of
+    drawing a second row with the same label. Aliased rows never fuzzy-merge afterwards:
+    what the reader wrote in the table is what the drill-down shows.
+    """
+    alias_map: Dict[str, str] = {}
+    for description, group in aliases:
+        cleaned = group.strip()
+        if cleaned:
+            alias_map.setdefault(_normalise_description(description), cleaned)
+
+    # A group's own name, so a matching description lands in it rather than beside it.
+    group_names: Dict[str, str] = {}
+    for label in alias_map.values():
+        group_names.setdefault(_normalise_description(label), label)
+
+    buckets: Dict[str, List[TransactionView]] = {}
+    rest: List[TransactionView] = []
+    for tx in transactions:
+        normalised = _normalise_description(tx.description)
+        group = alias_map.get(normalised) or group_names.get(normalised)
+        if group is None:
+            rest.append(tx)
+            continue
+        buckets.setdefault(_normalise_description(group), []).append(tx)
+
+    groups = [
+        _build_group(f"alias:{key}", buckets[key], group_names[key])
+        for key in sorted(buckets)
+    ]
+    return groups, rest
+
+
+def group_by_description(
+    transactions: List[TransactionView],
+    aliases: Optional[List[Tuple[str, str]]] = None,
+) -> List[DescriptionGroup]:
     """
     Input: expense transaction views for one category and one date range, already
-    scoped to the viewer.
+    scoped to the viewer, and the reader's (Description, Group) pairs from the workbook's
+    DescriptionAliases table.
     Output: DescriptionGroup rows sorted by total_eur descending (ties alphabetical),
-    each holding its own transactions by amount_eur descending. A description matching
-    nothing is a group of one. Grouping only moves rows between buckets, so the group
-    totals always add up to the input's summed amount_eur.
+    each holding its own transactions by amount_eur descending. Descriptions the table
+    names merge under the group name; the rest merge by description similarity. A
+    description matching nothing is a group of one. Grouping only moves rows between
+    buckets, so the group totals always add up to the input's summed amount_eur.
     """
+    aliased: List[DescriptionGroup] = []
+    remaining = transactions
+    if aliases:
+        aliased, remaining = _aliased_groups(transactions, aliases)
+
     buckets: Dict[str, List[TransactionView]] = {}
-    for tx in transactions:
+    for tx in remaining:
         buckets.setdefault(_normalise_description(tx.description), []).append(tx)
 
     # Walk the keys in sorted order so the merge does not depend on workbook order.
@@ -537,34 +621,10 @@ def group_by_description(transactions: List[TransactionView]) -> List[Descriptio
         else:
             merged.append((key, [key]))
 
-    groups: List[DescriptionGroup] = []
-    for representative, keys in merged:
-        rows = [tx for key in keys for tx in buckets[key]]
-        # Largest first; equal amounts fall back to the newer transaction (the second
-        # sort is stable, so the date order survives the amount pass).
-        rows.sort(key=lambda tx: tx.date, reverse=True)
-        rows.sort(key=lambda tx: -float(tx.amount_eur or 0.0))
-
-        # The row draws the spelling the ledger mostly uses; ties go to the spelling
-        # carrying more money, then alphabetically, so the label is stable run to run.
-        counts: Dict[str, int] = {}
-        totals: Dict[str, float] = {}
-        for tx in rows:
-            spelling = tx.description.strip()
-            counts[spelling] = counts.get(spelling, 0) + 1
-            totals[spelling] = totals.get(spelling, 0.0) + float(tx.amount_eur or 0.0)
-        label = sorted(counts, key=lambda s: (-counts[s], -round(totals[s], 2), s))[0]
-
-        groups.append(
-            DescriptionGroup(
-                label=label,
-                key=representative,
-                count=len(rows),
-                total_eur=round(sum(float(tx.amount_eur or 0.0) for tx in rows), 2),
-                last_date=max(tx.date for tx in rows),
-                transactions=rows,
-            )
-        )
+    groups = aliased + [
+        _build_group(representative, [tx for key in keys for tx in buckets[key]])
+        for representative, keys in merged
+    ]
 
     groups.sort(key=lambda group: (-group.total_eur, group.label))
     return groups

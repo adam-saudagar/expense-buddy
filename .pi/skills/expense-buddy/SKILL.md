@@ -67,6 +67,8 @@ The OneDrive sheet requires these tables:
 - `Viewers`: `[Username, Password]` for portal auth.
 - `CurrentTable`, `RecievableTable`, `PayableTable`, `SavingTable` — account classifications.
 
+**Every column position lives in `src/models/columns.py`** (`ACCOUNTS`, `TRANSACTIONS`, ...). Graph returns a table row as a plain list, so every read is positional: declare a new table's map there and nowhere else, and read it with `cell(row, MAP["key"])`. That is what keeps a column inserted in Excel from silently shifting a balance into the wrong field (see #8) — if the workbook's order changes, that module is the single place to correct it.
+
 > **`RecievableTable` is spelled that way in the workbook — do not correct it.** See the comment in `get_account_types()`.
 
 ### 2. Date serialization & chronological placement

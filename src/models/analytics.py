@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import List
 
+from src.models.perspective import TransactionView
+
 
 @dataclass(frozen=True)
 class BudgetOverview:
@@ -116,3 +118,22 @@ class CurrencyTotals:
     """
 
     items: List[CurrencyTotal]
+
+
+@dataclass(frozen=True)
+class DescriptionGroup:
+    """
+    One row of the grouped category drill-down: several transactions read as one spend.
+    Input: built by group_by_description from an already viewer-scoped list of expense
+    views.
+    Output: the label to draw, how many transactions it covers, their summed EUR, the
+    most recent date among them, and those transactions newest-and-largest first for the
+    second-level drill-down. A description that matched nothing is a group of one.
+    """
+
+    label: str
+    key: str
+    count: int
+    total_eur: float
+    last_date: str
+    transactions: List[TransactionView]

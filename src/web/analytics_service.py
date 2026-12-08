@@ -1,5 +1,7 @@
 import calendar
+import re
 from datetime import date, datetime, timedelta
+from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
 from src.core.money import is_zero
@@ -9,8 +11,10 @@ from src.models.analytics import (
     CashflowSeries,
     CategoryBreakdown,
     CategorySlice,
+    DescriptionGroup,
     NetWorthSeries,
 )
+from src.models.perspective import TransactionView
 from src.models.transaction import TransactionKind
 
 
@@ -428,3 +432,139 @@ def compute_monthly_cashflow_series(
         net=net_series,
     )
 
+
+# How alike two words must be to count as the same word, and the length beneath which
+# only an exact match counts (short merchant initials would otherwise blur together).
+# Compared per word rather than across the whole description: 'lidl groceries' and
+# 'aldi groceries' score 0.86 as whole strings, which would merge two different shops
+# that only share the category word, while their words score 0.50.
+_FUZZY_RATIO = 0.75
+_MIN_FUZZY_CHARS = 4
+# How much of the two descriptions' words must match for them to read as one spend.
+_WORD_OVERLAP = 0.75
+_NON_ALNUM = re.compile(r"[^a-z0-9]+")
+
+
+def _normalise_description(description: str) -> str:
+    """
+    Input: a transaction description exactly as the workbook holds it.
+    Output: the lowercase, punctuation-free form used to decide whether two
+    descriptions are the same spend, with trailing numeric tokens dropped so card
+    digits and order ids ('AMAZON 1234-567') do not split a group. Falls back to the
+    stripped description when it was nothing but digits.
+    """
+    tokens = _NON_ALNUM.sub(" ", description.lower()).split()
+    while tokens and tokens[-1].isdigit():
+        tokens.pop()
+    return " ".join(tokens) or description.strip().lower()
+
+
+def _singular(token: str) -> str:
+    """
+    Input: one lowercase word from a normalised description.
+    Output: the word with an English plural ending dropped ('groceries' -> 'grocery',
+    'drinks' -> 'drink'), so a shopping list that switches between singular and plural
+    still reads as one spend. Both sides pass through this, so even a wrong guess
+    ('gas' -> 'ga') only ever has to be consistent to be useful.
+    """
+    if token.endswith("ies") and len(token) > 4:
+        return token[:-3] + "y"
+    if token.endswith("es") and len(token) > 4:
+        return token[:-2]
+    if token.endswith("s") and len(token) > 3:
+        return token[:-1]
+    return token
+
+
+def _same_word(word_a: str, word_b: str) -> bool:
+    """
+    Input: two words already singularised.
+    Output: True when they are the same word, by exact match or by a SequenceMatcher
+    ratio at or above _FUZZY_RATIO. Words under four characters must match exactly,
+    so two-letter merchant initials never blur together.
+    """
+    if word_a == word_b:
+        return True
+    if min(len(word_a), len(word_b)) < _MIN_FUZZY_CHARS:
+        return False
+    return SequenceMatcher(None, word_a, word_b).ratio() >= _FUZZY_RATIO
+
+
+def _same_spend(normalised_a: str, normalised_b: str) -> bool:
+    """
+    Input: two descriptions already passed through _normalise_description.
+    Output: True when they may share a group, which is when most of their words match:
+    'lidl groceries' over 'lidl grocery' (plural typo) scores 1.0, while 'lidl
+    groceries' over 'aldi groceries' scores 0.67 because 'aldi' matches nothing. Word
+    order stops mattering, and one generic word shared by two different shops cannot
+    pull them together on its own.
+    """
+    words_a = [_singular(word) for word in normalised_a.split()]
+    words_b = [_singular(word) for word in normalised_b.split()]
+    unmatched = list(words_b)
+    matched = 0
+    for word in words_a:
+        for index, other in enumerate(unmatched):
+            if _same_word(word, other):
+                matched += 1
+                unmatched.pop(index)
+                break
+    # Dice: matched words over the mean length, so a short description cannot be
+    # absorbed by a longer one that merely contains it.
+    return (2 * matched) / (len(words_a) + len(words_b)) >= _WORD_OVERLAP
+
+
+def group_by_description(transactions: List[TransactionView]) -> List[DescriptionGroup]:
+    """
+    Input: expense transaction views for one category and one date range, already
+    scoped to the viewer.
+    Output: DescriptionGroup rows sorted by total_eur descending (ties alphabetical),
+    each holding its own transactions by amount_eur descending. A description matching
+    nothing is a group of one. Grouping only moves rows between buckets, so the group
+    totals always add up to the input's summed amount_eur.
+    """
+    buckets: Dict[str, List[TransactionView]] = {}
+    for tx in transactions:
+        buckets.setdefault(_normalise_description(tx.description), []).append(tx)
+
+    # Walk the keys in sorted order so the merge does not depend on workbook order.
+    merged: List[Tuple[str, List[str]]] = []
+    for key in sorted(buckets):
+        for representative, keys in merged:
+            if _same_spend(representative, key):
+                keys.append(key)
+                break
+        else:
+            merged.append((key, [key]))
+
+    groups: List[DescriptionGroup] = []
+    for representative, keys in merged:
+        rows = [tx for key in keys for tx in buckets[key]]
+        # Largest first; equal amounts fall back to the newer transaction (the second
+        # sort is stable, so the date order survives the amount pass).
+        rows.sort(key=lambda tx: tx.date, reverse=True)
+        rows.sort(key=lambda tx: -float(tx.amount_eur or 0.0))
+
+        # The row draws the spelling the ledger mostly uses; ties go to the spelling
+        # carrying more money, then alphabetically, so the label is stable run to run.
+        counts: Dict[str, int] = {}
+        totals: Dict[str, float] = {}
+        for tx in rows:
+            spelling = tx.description.strip()
+            counts[spelling] = counts.get(spelling, 0) + 1
+            totals[spelling] = totals.get(spelling, 0.0) + float(tx.amount_eur or 0.0)
+        label = sorted(counts, key=lambda s: (-counts[s], -round(totals[s], 2), s))[0]
+
+        groups.append(
+            DescriptionGroup(
+                label=label,
+                key=representative,
+                count=len(rows),
+                total_eur=round(sum(float(tx.amount_eur or 0.0) for tx in rows), 2),
+                last_date=max(tx.date for tx in rows),
+                transactions=rows,
+            )
+        )
+
+    groups.sort(key=lambda group: (-group.total_eur, group.label))
+    return groups

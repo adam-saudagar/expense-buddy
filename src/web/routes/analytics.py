@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -12,6 +13,7 @@ from src.web.analytics_service import (
     compute_category_breakdown,
     compute_monthly_cashflow_series,
     compute_net_worth_series,
+    group_by_description,
     resolve_date_range,
 )
 
@@ -71,6 +73,23 @@ async def analytics_page(
     )
 
 
+def _drilldown_query(
+    category: str,
+    range_key: Optional[str],
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> str:
+    """
+    Input: the category a drill-down was opened for, the range preset or explicit dates.
+    Output: the query string every link inside the partial appends to, so a group row and
+    its back link keep the same category and date filter the reader arrived with.
+    """
+    query = f"?category={quote(category)}&range={quote(range_key or 'this_month')}"
+    if start_date and end_date:
+        query += f"&start_date={quote(start_date)}&end_date={quote(end_date)}"
+    return query
+
+
 @router.get("/analytics/partials/category-transactions", response_class=HTMLResponse)
 async def partial_category_transactions(
     request: Request,
@@ -78,8 +97,15 @@ async def partial_category_transactions(
     range: Optional[str] = "this_month",
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    group_key: Optional[str] = None,
 ):
-    """HTMX drill-down endpoint: returns list of transactions contributing to a clicked category."""
+    """
+    HTMX drill-down endpoint for one category. Two states from one partial:
+    in: the category name, the range filter (preset key or explicit dates), and an
+    optional `group_key` naming one merged group.
+    out: HTML rows — merged spend groups (largest first), or that one group's own
+    transactions by amount_eur descending.
+    """
     viewer = request.session.get("viewer")
     if not viewer or viewer.lower() != "admin":
         return Response(content="", headers={"HX-Redirect": "/login"})
@@ -107,14 +133,41 @@ async def partial_category_transactions(
     total_cat_eur = sum(float(tx.amount_eur or 0.0) for tx in filtered)
     date_label = f" ({eff_start} to {eff_end})" if eff_start else " (All Time)"
 
+    # A group_key selects one merged group by its normalised key, recomputed here from
+    # the same filtered set so the grouping the reader clicked is the grouping it gets.
+    groups = group_by_description(filtered)
+    selected = None
+    if group_key:
+        wanted = group_key.strip().lower()
+        selected = next((g for g in groups if g.key == wanted), None)
+
+    if selected is not None:
+        drilldown_type = "category-group"
+        title = f"{selected.label} · {category}"
+        subtitle = f"{selected.count} transaction(s) totaling €{selected.total_eur:,.2f}"
+        transactions = selected.transactions
+    else:
+        drilldown_type = "category"
+        title = f"Category: {category}"
+        subtitle = (
+            f"{len(filtered)} transaction(s) in {len(groups)} group(s) "
+            f"totaling €{total_cat_eur:,.2f}{date_label}"
+        )
+        transactions = []
+
     return templates.TemplateResponse(
         request=request,
         name="partials/analytics_drilldown.html",
         context={
-            "title": f"Category: {category}",
-            "subtitle": f"{len(filtered)} transaction(s) totaling €{total_cat_eur:,.2f}{date_label}",
-            "transactions": filtered,
-            "drilldown_type": "category",
+            "title": title,
+            "subtitle": subtitle,
+            "transactions": transactions,
+            "groups": groups if selected is None else [],
+            "selected_group": selected,
+            "drilldown_type": drilldown_type,
+            # Every link inside the partial rebuilds from this, so a group or the toggle
+            # keeps the category, the preset range and any explicit dates it arrived with.
+            "drilldown_query": _drilldown_query(category, range, start_date, end_date),
         },
     )
 

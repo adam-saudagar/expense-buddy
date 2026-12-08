@@ -1,4 +1,10 @@
 date,description,kind,category,from_account,to_account,amount,target_amount,unused_8,unused_9,unused_10,budget_left,unused_12,unused_13,unused_14,unused_15,unused_16,sheet_eur,allowance
+46336,Salary to cash,Income,Salary,-,Cash Wallet,50,50,,,,,,,,,,50,
+46337,Groceries,Expense,Groceries,Cash Wallet,-,30,30,,,,,,,,,,30,
+46338,Interest,Income,Interest,-,Savings Account,20,20,,,,,,,,,,20,
+46339,Holiday fund,Expense,Savings,Savings Account,-,120,120,,,,,,,,,,120,
+46340,Rent charge,Income,Rent,-,Rent Owed,200,200,,,,,,,,,,200,
+46341,Part payment,Expense,Rent,Rent Owed,-,50,50,,,,,,,,,,50,
 46357,Lend,Expense,Loan,Friend Loan,-,75,75,,,,,,,,,,75,
 46358,Bob repays a little,Income,Loan,-,Friend Loan,25,25,,,,,,,,,,25,
 46359,Lend again,Expense,Loan,Friend Loan,-,10,10,,,,,,,,,,10,

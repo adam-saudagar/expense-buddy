@@ -1,2 +1,5 @@
 name,currency,opening,total_in,total_out,balance,description,viewer
+Cash Wallet,EUR,100,50,30,120,everyday cash,alice
+Savings Account,EUR,500,20,120,400,holiday fund,alice
 Friend Loan,EUR,0,125,85,40,loan to bob,alice
+Rent Owed,EUR,0,200,50,150,owed to landlord,alice

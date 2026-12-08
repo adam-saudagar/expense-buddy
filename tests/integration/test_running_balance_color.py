@@ -1,6 +1,8 @@
 import re
 from dataclasses import replace
 
+import pytest
+
 from src.models.account import AccountKind
 from src.models.perspective import Perspective
 from src.web.helpers import filter_and_paginate_transactions
@@ -135,3 +137,29 @@ def test_balance_column_disappears_without_an_account_filter(running_balance_ser
     )
     assert ">Balance</th>" not in html
     assert BALANCE_CELL.findall(html) == []
+
+
+@pytest.mark.parametrize(
+    "name, kind",
+    [
+        ("Cash Wallet", AccountKind.CURRENT),
+        ("Savings Account", AccountKind.SAVING),
+        ("Friend Loan", AccountKind.RECEIVABLE),
+        ("Rent Owed", AccountKind.PAYABLE),
+    ],
+)
+def test_newest_balance_row_equals_the_stored_balance(running_balance_service, name, kind):
+    """
+    Every account kind: the last history balance is the balance the card shows, and the
+    fixture's own arithmetic (opening + in - out) matches that stored figure.
+    """
+    account = next(a for a in running_balance_service.get_viewer_accounts("alice") if a.name == name)
+    assert account.kind is kind
+    assert account.balance == account.opening + account.total_in - account.total_out
+
+    for is_admin in (False, True):
+        rows = annotate_running_balances(
+            running_balance_service.get_viewer_transactions([name], is_admin=is_admin), account
+        )
+        assert rows, f"{name}: no rows"
+        assert rows[0].balance == account.balance, f"{name}: column ends {rows[0].balance}, card says {account.balance}"

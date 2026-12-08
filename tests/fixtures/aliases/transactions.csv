@@ -1,0 +1,4 @@
+date,description,kind,category,from_account,to_account,amount,target_amount,unused_8,unused_9,unused_10,budget_left,unused_12,unused_13,unused_14,unused_15,unused_16,sheet_eur,allowance
+46329,Coffee Starbucks,Expense,Food,Bank Alpha,-,4.5,4.5,,,,,,,,,,,4.5,0
+46333,CCD coffee,Expense,Food,Bank Alpha,-,3.0,3.0,,,,,,,,,,,3.0,0
+46337,Groceries,Expense,Groceries,Bank Alpha,-,12.0,12.0,,,,,,,,,,,12.0,0

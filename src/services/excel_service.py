@@ -55,7 +55,6 @@ class ExcelService:
         self._columns_cache: Dict[str, List[str]] = {}
         self._account_types_cache: Optional[Dict[str, str]] = None
         self._exchange_rates_cache: Optional[Dict[str, float]] = None
-        self._description_aliases_cache: Optional[List[Tuple[str, str]]] = None
         self._table_rows_cache: Dict[str, Tuple[float, List[List[Any]]]] = {}
 
     # Delegate authentication methods to MsalAuthManager
@@ -131,10 +130,11 @@ class ExcelService:
         cell and keeping the first row for a repeated Description; [] when the table is
         absent or cannot be read, which leaves the drill-down grouping by description
         alone. Rows are returned as written — normalising them is the caller's job.
-        """
-        if not force_refresh and self._description_aliases_cache is not None:
-            return self._description_aliases_cache
 
+        Parsed afresh on each call, since the rows themselves already ride
+        get_table_rows' 30-second cache: the table is a handful of rows, and a second
+        cache would only add a way for the two to disagree.
+        """
         try:
             rows = self.get_table_rows("DescriptionAliases", force_refresh=force_refresh)
             aliases: List[Tuple[str, str]] = []
@@ -146,11 +146,10 @@ class ExcelService:
                     continue
                 seen.add(description.lower())
                 aliases.append((description, group))
-            self._description_aliases_cache = aliases
             return aliases
         except Exception as e:
             logger.error("Failed to fetch DescriptionAliases: %s", e)
-            return self._description_aliases_cache or []
+            return []
 
     @staticmethod
     def _is_settled(value: Any) -> bool:
@@ -467,7 +466,7 @@ class ExcelService:
             return []
 
     def refresh_cache(self):
-        """Forces refreshing category, account, currency, exchange-rate and description-alias caches from the live workbook.
+        """Forces refreshing category, account, currency and exchange-rate caches from the live workbook.
 
         Input: none.
         Output: none (mutates caches in place).
@@ -481,7 +480,6 @@ class ExcelService:
         self.get_accounts(force_refresh=True)
         self.get_account_currencies(force_refresh=True)
         self.get_exchange_rates(force_refresh=True)
-        self.get_description_aliases(force_refresh=True)
 
     def _insert_transaction_row(
         self,

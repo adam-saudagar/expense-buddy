@@ -67,6 +67,18 @@ def _load_classification(path: Path) -> list:
         return [[_coerce(row[0])] for row in reader if row]
 
 
+def _load_aliases(path: Path) -> list:
+    """
+    Loads the DescriptionAliases sheet.
+    Input: the CSV path; its first row is a header such as "description,group".
+    Output: two-cell rows, which is what get_description_aliases reads.
+    """
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.reader(handle)
+        next(reader)
+        return [[_coerce(cell) for cell in row] for row in reader if row]
+
+
 def build_fixture_service(directory: Path) -> ExcelService:
     """
     Builds an ExcelService backed by one directory of CSV sheets.
@@ -82,6 +94,8 @@ def build_fixture_service(directory: Path) -> ExcelService:
     }
     for path in directory.glob("*Table.csv"):
         tables[path.stem] = _load_classification(path)
+    if (directory / "DescriptionAliases.csv").exists():
+        tables["DescriptionAliases"] = _load_aliases(directory / "DescriptionAliases.csv")
 
     svc = ExcelService.__new__(ExcelService)
     svc.file_path = "fixtures/Expenses.xlsx"
@@ -119,3 +133,15 @@ def running_balance_service() -> ExcelService:
     kind comes from the classification sheet rather than being asserted by the test.
     """
     return build_fixture_service(FIXTURES_ROOT / "running_balance")
+
+
+@pytest.fixture
+def aliases_service() -> ExcelService:
+    """
+    Builds an ExcelService backed by the alias fixture workbook.
+    Input: none. tests/fixtures/aliases/ holds one account, four transactions and a
+    DescriptionAliases sheet naming two of those descriptions as one group.
+    Output: an ExcelService over that workbook, same seam as excel_service, so the alias
+    table is read by the real get_description_aliases rather than handed to the test.
+    """
+    return build_fixture_service(FIXTURES_ROOT / "aliases")

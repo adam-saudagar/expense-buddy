@@ -92,7 +92,7 @@ def filter_and_paginate_transactions(
         ]
     if direction and direction.strip():
         dir_lower = direction.strip().lower()
-        filtered = [row for row in filtered if row.transaction.direction.lower() == dir_lower]
+        filtered = [row for row in filtered if row.transaction.viewer_flow.lower() == dir_lower]
     if q and q.strip():
         search_terms = q.strip().lower().split()
 

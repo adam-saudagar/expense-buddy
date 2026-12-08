@@ -41,13 +41,13 @@ def _involves(tx: TransactionView, account_name: str) -> bool:
     }
 
 
-def _signed_amount(tx: TransactionView, account: Account) -> float:
+def _balance_delta(tx: TransactionView, account: Account) -> float:
     """
     Input: one transaction view and the account the history is filtered by.
     Output: how much this transaction moves that account's own balance, positive when
     the balance grows. The side is read from the row's accounts rather than from
-    TransactionView.direction, which is the viewer's reading of the flow and would make
-    the balance depend on who is looking: money arriving at the account raises it and
+    TransactionView.viewer_flow, which is the viewer's reading of the flow and would
+    make the balance depend on who is looking: money arriving at the account raises it and
     money leaving lowers it, whatever the account's kind. A transfer counts its target
     amount when the account receives, since that figure is already in the account's
     currency. Because the sign follows cash, the figure only reconciles with the card
@@ -86,7 +86,7 @@ def annotate_running_balances(
     balances: dict[int, float] = {}
     running = account.opening
     for tx in sorted(involved, key=lambda t: t.serial_date):
-        running += _signed_amount(tx, account)
+        running += _balance_delta(tx, account)
         balances[id(tx)] = running
 
     involved_ids = set(balances)

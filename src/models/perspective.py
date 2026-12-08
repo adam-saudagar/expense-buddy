@@ -45,7 +45,8 @@ class TransactionView:
     Output: flat fields a surface draws directly. The account sides are masked to "—"
     when they are not this viewer's business, and `amount` is the figure to display
     (the destination amount for money arriving). No colours or copy: those belong to
-    the templates.
+    the templates. `viewer_flow` is this viewer's reading of the movement, not a fact
+    about the ledger — anything arithmetic must use the account sides instead.
     """
 
     transaction: Transaction
@@ -57,7 +58,7 @@ class TransactionView:
     to_account: str
     display_account: str
     viewer_account: str
-    direction: str
+    viewer_flow: str
     currency: str
     amount: float
     target_amount: float
@@ -142,14 +143,15 @@ class Perspective(Enum):
             viewer=account.viewer,
         )
 
-    def direction(self, tx: Transaction, kinds: Mapping[str, AccountKind],
-                  is_from: bool, is_to: bool) -> str:
+    def viewer_flow(self, tx: Transaction, kinds: Mapping[str, AccountKind],
+                    is_from: bool, is_to: bool) -> str:
         """
         Classifies the money movement as this viewer experiences it.
         Input: the transaction, an account-name -> kind map (lowercased names), and
         whether each side belongs to this viewer.
         Output: "transfer" when both sides are theirs, otherwise "incoming"/"outgoing"
-        with an amount-due account reading inverted for a VIEWER.
+        with an amount-due account reading inverted for a VIEWER. This is a reading, not
+        a fact: a balance must be derived from the account sides, never from here.
         """
         if is_from and is_to:
             return "transfer"
@@ -186,7 +188,7 @@ class Perspective(Enum):
         Input: the transaction, the account-kind map, both membership flags, the
         transaction's currency, and exchange rates.
         Output: a TransactionView with both sides masked to what this viewer may see,
-        the direction and label for their perspective, the amount to display, and the
+        the flow and label for their perspective, the amount to display, and the
         EUR figure.
         """
         both = is_from and is_to
@@ -205,7 +207,7 @@ class Perspective(Enum):
             to_account=tx.to_account if (show_other_side or is_to) else "—",
             display_account=self.display_account(tx, is_from, is_to),
             viewer_account=tx.from_account if both else (tx.to_account if is_to else tx.from_account),
-            direction=self.direction(tx, kinds, is_from, is_to),
+            viewer_flow=self.viewer_flow(tx, kinds, is_from, is_to),
             currency=currency,
             amount=display_amount,
             target_amount=tx.target_amount,

@@ -10,7 +10,7 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
   - `src/core/`: Configuration, formatting, and date/path utilities.
   - `src/services/`: MSAL authentication, Microsoft Graph HTTP client, and Excel workbook service facade.
   - `src/bot/`: Discord Bot client, cogs, and UI components.
-  - `src/web/`: FastAPI app, routers (`routes/auth.py`, `routes/dashboard.py`), templates, and helpers.
+  - `src/web/`: FastAPI app, routers (`routes/auth.py`, `routes/dashboard.py`), templates, and helpers (`helpers.py`, `history.py`).
   - `data/`: Local storage for token caches and logs (git-ignored).
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
 - Whenever writing a method always add comment doc explaing the input and output.
@@ -49,6 +49,5 @@ This repository is an Office 365 Excel-synced expense tracking system with a Dis
 - Always use asynchronous wrappers (`asyncio.to_thread`) when invoking blocking Excel operations.
 
 ## 🌐 Web Portal Guidelines
-- Preserve perspective-aware accounting rules in `src/web/helpers.py`.
 - Keep route handlers focused and modular in `src/web/routes/`.
 - Ensure HTMX endpoints return partial HTML fragments from `src/web/templates/partials/`.

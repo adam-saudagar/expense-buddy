@@ -25,7 +25,7 @@ src/core/          config.py · formatting.py · utils.py
 src/services/      msal_auth.py · graph_client.py · excel_service.py
 src/bot/           main.py · cogs/{setup,transactions,sync,settings}.py
                    ui/{expense,income,transfer}_view.py
-src/web/           app.py · deps.py · helpers.py · templates.py · analytics_service.py
+src/web/           app.py · deps.py · helpers.py · history.py · templates.py · analytics_service.py
                    routes/{auth,dashboard,analytics}.py
                    templates/{base,dashboard,analytics,login}.html · templates/partials/
 data/              .msal_token_cache.bin · settings.json · bot.log   (git-ignored)

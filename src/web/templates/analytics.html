@@ -203,20 +203,41 @@
                 <div class="flex flex-wrap items-center gap-2">
                     <!-- Standard Range Pills -->
                     <div class="flex items-center bg-slate-800/60 border border-slate-700/60 p-0.5 rounded-xl">
-                        <button type="button" onclick="changeRange('this_month')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'this_month' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                        <button type="button" onclick="changeRange('this_month')" data-range="this_month" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'this_month' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
                             This Month
                         </button>
-                        <button type="button" onclick="changeRange('last_month')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'last_month' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                        <button type="button" onclick="changeRange('last_month')" data-range="last_month" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'last_month' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
                             Last Month
                         </button>
-                        <button type="button" onclick="changeRange('3m')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == '3m' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
-                            3 Months
-                        </button>
-                        <button type="button" onclick="changeRange('ytd')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'ytd' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                        <button type="button" onclick="changeRange('ytd')" data-range="ytd" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'ytd' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
                             YTD
                         </button>
-                        <button type="button" onclick="changeRange('all')" class="range-btn px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'all' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
-                            All Time
+                    </div>
+
+                    <!-- Custom Range Picker -->
+                    <div class="flex items-center gap-1 bg-slate-800/60 border border-slate-700/60 p-0.5 rounded-xl">
+                        <input
+                            type="date"
+                            id="custom-start"
+                            value="{{ start_date }}"
+                            aria-label="Custom range start"
+                            class="bg-transparent text-xs text-slate-300 px-2 py-1 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                        >
+                        <span class="text-slate-500 text-xs">→</span>
+                        <input
+                            type="date"
+                            id="custom-end"
+                            value="{{ end_date }}"
+                            aria-label="Custom range end"
+                            class="bg-transparent text-xs text-slate-300 px-2 py-1 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                        >
+                        <button
+                            type="button"
+                            id="custom-apply"
+                            onclick="applyCustomRange()"
+                            class="px-2.5 py-1 text-xs font-semibold rounded-lg transition-all {% if selected_range == 'custom' %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}"
+                        >
+                            Apply
                         </button>
                     </div>
 
@@ -339,6 +360,10 @@
     ];
 
     let currentSelectedRange = "{{ selected_range }}";
+    // Set only while a custom window is active; a preset clears them so the two
+    // cannot be confused in a drill-down link.
+    let currentStartDate = "{{ selected_range == 'custom' and start_date or '' }}";
+    let currentEndDate = "{{ selected_range == 'custom' and end_date or '' }}";
     let donutChartInstance = null;
     let netWorthChartInstance = null;
     let cashflowChartInstance = null;
@@ -557,7 +582,12 @@
         container.classList.remove('hidden');
         container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         
-        htmx.ajax('GET', `/analytics/partials/category-transactions?category=${encodeURIComponent(categoryName)}&range=${encodeURIComponent(currentSelectedRange)}`, {
+        let url = `/analytics/partials/category-transactions?category=${encodeURIComponent(categoryName)}&range=${encodeURIComponent(currentSelectedRange)}`;
+        if (currentSelectedRange === 'custom' && currentStartDate && currentEndDate) {
+            url += `&start_date=${encodeURIComponent(currentStartDate)}&end_date=${encodeURIComponent(currentEndDate)}`;
+        }
+
+        htmx.ajax('GET', url, {
             target: '#drilldown-container',
             swap: 'innerHTML'
         });
@@ -576,18 +606,50 @@
     }
 
     // 6. Dynamic Range Switching via JSON API
-    async function changeRange(rangeKey) {
-        currentSelectedRange = rangeKey;
-
-        // Update button states
+    function highlightRange(active) {
         document.querySelectorAll('.range-btn').forEach(btn => {
             btn.classList.remove('bg-indigo-600', 'text-white');
             btn.classList.add('text-slate-400');
+            if (active === btn.dataset.range) {
+                btn.classList.remove('text-slate-400');
+                btn.classList.add('bg-indigo-600', 'text-white');
+            }
         });
+        const apply = document.getElementById('custom-apply');
+        apply.classList.toggle('bg-indigo-600', active === 'custom');
+        apply.classList.toggle('text-white', active === 'custom');
+        apply.classList.toggle('text-slate-400', active !== 'custom');
+    }
 
-        // Fetch updated breakdown
+    async function changeRange(rangeKey) {
+        currentSelectedRange = rangeKey;
+        currentStartDate = "";
+        currentEndDate = "";
+        document.getElementById('custom-start').value = "";
+        document.getElementById('custom-end').value = "";
+        highlightRange(rangeKey);
+        await loadBreakdown(`range=${encodeURIComponent(rangeKey)}`);
+    }
+
+    function applyCustomRange() {
+        let start = document.getElementById('custom-start').value;
+        let end = document.getElementById('custom-end').value;
+        if (!start || !end) return;
+        if (start > end) {
+            [start, end] = [end, start];
+            document.getElementById('custom-start').value = start;
+            document.getElementById('custom-end').value = end;
+        }
+        currentSelectedRange = 'custom';
+        currentStartDate = start;
+        currentEndDate = end;
+        highlightRange('custom');
+        loadBreakdown(`start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`);
+    }
+
+    async function loadBreakdown(query) {
         try {
-            const resp = await fetch(`/analytics/api/category-chart?range=${encodeURIComponent(rangeKey)}`);
+            const resp = await fetch(`/analytics/api/category-chart?${query}`);
             const data = await resp.json();
 
             // Re-render chart

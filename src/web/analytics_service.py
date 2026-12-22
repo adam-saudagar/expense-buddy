@@ -35,8 +35,9 @@ def resolve_date_range(
     today_str: Optional[str] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """
-    Resolves range presets ('this_month', 'last_month', '3m', '6m', 'ytd', 'all', or 'YYYY-MM')
-    into (start_date_str, end_date_str).
+    Resolves range presets ('this_month', 'last_month', '6m', 'ytd', or 'YYYY-MM')
+    into (start_date_str, end_date_str), an explicit start_date/end_date pair
+    verbatim when both are given, and this month for anything unrecognised.
     """
     if custom_start and custom_end:
         return custom_start.strip(), custom_end.strip()
@@ -69,10 +70,6 @@ def resolve_date_range(
         start_date = today - timedelta(days=30)
         return start_date.strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d")
 
-    if range_key == "3m":
-        start_date = today - timedelta(days=90)
-        return start_date.strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d")
-
     if range_key == "6m":
         start_date = today - timedelta(days=180)
         return start_date.strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d")
@@ -80,9 +77,6 @@ def resolve_date_range(
     if range_key == "ytd":
         start_date = date(today.year, 1, 1)
         return start_date.strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d")
-
-    if range_key == "all":
-        return None, None
 
     # Check for direct 'YYYY-MM' format
     parts = range_key.split("-")

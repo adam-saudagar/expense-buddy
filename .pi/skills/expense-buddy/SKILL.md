@@ -105,3 +105,12 @@ The OneDrive sheet requires these tables:
 ### 6. Timezone
 
 Bot dates come from `get_current_date()` / `get_current_datetime()` in `src.core.utils`, resolved against the timezone persisted in `data/settings.json`. Users change it only via `/setting timezone`.
+
+### 7. Analytics date range
+
+The spend chart (donut + category list) is filtered by **one** range at a time, held in the page's JS state (`currentSelectedRange`, `currentStartDate`, `currentEndDate`) and in the URL when it comes from a reload:
+
+- Presets: `this_month`, `last_month`, `ytd`, plus a `YYYY-MM` month picker. `3m` and `all` were removed (issue #37) — they now fall through to this month's window, which is `resolve_date_range`'s documented fallback for any key it does not know.
+- Custom range: both `start_date` and `end_date` are required. `resolve_date_range` ignores a half-open pair, so Apply does nothing until both are filled; a reversed pair is swapped rather than rejected.
+- Applying a custom range deselects the pills and sets `selected_range = "custom"`; clicking a pill clears the custom dates. The picker keeps its values while you drill in.
+- Drill-down links carry the window: `loadCategoryDrilldown` appends `start_date`/`end_date` when custom, `_drilldown_query` in `routes/analytics.py` then keeps them across the group drill-in and its back link.

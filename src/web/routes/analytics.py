@@ -61,7 +61,9 @@ async def analytics_page(
         context={
             "viewer": viewer,
             "is_admin": True,
-            "selected_range": range or "this_month",
+            # Explicit dates win over the preset, so the picker is what lights up on a
+            # reload of a custom window rather than whichever pill happens to be named.
+            "selected_range": "custom" if (start_date and end_date) else (range or "this_month"),
             "start_date": eff_start or "",
             "end_date": eff_end or "",
             "recent_months": recent_months,

@@ -1,7 +1,7 @@
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 import zoneinfo
 from zoneinfo import ZoneInfo
@@ -182,7 +182,7 @@ def parse_serial_date(date_str: str) -> Tuple[int, datetime]:
     return serial_date, dt
 
 
-def excel_serial_to_date(serial: int | float) -> str:
+def excel_serial_to_date(serial: Union[int, float]) -> str:
     """
     Converts an Excel serial day number to YYYY-MM-DD string.
     """

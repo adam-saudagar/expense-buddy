@@ -1,5 +1,5 @@
 import re
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Union
 import discord
 
 from src.bot.ui.account_select import AccountPicker
@@ -94,7 +94,7 @@ class TransferCategorySelect(discord.ui.Select):
 class TransferView(discord.ui.View):
     def __init__(
         self,
-        author: discord.User | discord.Member,
+        author: Union[discord.User, discord.Member],
         description: str,
         amount: float,
         categories: List[str],

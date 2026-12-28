@@ -1,5 +1,5 @@
 from src.core.formatting import format_currency_amount
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Union
 import discord
 
 from src.bot.ui.account_select import AccountPicker
@@ -56,7 +56,7 @@ class CategorySelect(discord.ui.Select):
 class ExpenseView(discord.ui.View):
     def __init__(
         self,
-        author: discord.User | discord.Member,
+        author: Union[discord.User, discord.Member],
         description: str,
         amount: float,
         categories: List[str],

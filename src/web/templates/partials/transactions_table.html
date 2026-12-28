@@ -4,14 +4,14 @@
     <div class="flex items-center justify-between text-xs text-slate-400 px-1">
         <div>
             Showing <span class="font-semibold text-white">{{ transactions|length }}</span> of <span class="font-semibold text-white">{{ total_count }}</span> transaction{% if total_count != 1 %}s{% endif %}
-            {% if query or selected_account or selected_direction %}
+            {% if query or selected_account %}
             <span class="text-indigo-400 ml-1">(filtered)</span>
             {% endif %}
         </div>
-        {% if query or selected_account or selected_direction %}
+        {% if query or selected_account %}
         <button 
             type="button" 
-            onclick="document.getElementById('search-input').value = ''; document.getElementById('account-select').value = ''; document.getElementById('direction-select').value = ''; htmx.trigger('#search-input', 'input');"
+            onclick="document.getElementById('search-input').value = ''; document.getElementById('account-select').value = ''; htmx.trigger('#search-input', 'input');"
             class="text-indigo-400 hover:text-indigo-300 font-medium transition-colors hover:underline"
         >
             Reset Filters
@@ -154,7 +154,7 @@
         <div class="flex items-center gap-2">
             {% if current_page > 1 %}
             <button 
-                hx-get="/partials/transactions?q={{ query }}&account={{ selected_account }}&direction={{ selected_direction }}&page={{ current_page - 1 }}"
+                hx-get="/partials/transactions?q={{ query }}&account={{ selected_account }}&page={{ current_page - 1 }}"
                 hx-target="#transactions-table-container"
                 hx-indicator="#table-indicator"
                 class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
@@ -165,7 +165,7 @@
 
             {% if current_page < total_pages %}
             <button 
-                hx-get="/partials/transactions?q={{ query }}&account={{ selected_account }}&direction={{ selected_direction }}&page={{ current_page + 1 }}"
+                hx-get="/partials/transactions?q={{ query }}&account={{ selected_account }}&page={{ current_page + 1 }}"
                 hx-target="#transactions-table-container"
                 hx-indicator="#table-indicator"
                 class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"

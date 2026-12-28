@@ -65,52 +65,15 @@
 
     <!-- Main Content -->
     <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
-        <!-- Page Title & Live Refresh Header -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-            <div>
-                <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-                    <span>Assigned Accounts</span>
-                </h1>
-                <p class="text-sm text-slate-400 mt-1">
-                    Live balance overview and cash flow synced with your Excel workbook.
-                </p>
-            </div>
-
-            <!-- Refresh Button via HTMX -->
-            <div class="flex items-center gap-3">
-                <button 
-                    hx-get="/partials/accounts" 
-                    hx-target="#accounts-container" 
-                    hx-swap="innerHTML"
-                    hx-indicator="#refresh-indicator"
-                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-200 bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
-                >
-                    <svg id="refresh-indicator" class="htmx-indicator animate-spin w-3.5 h-3.5 text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                    </svg>
-                    <svg class="w-3.5 h-3.5 text-slate-400 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                    </svg>
-                    <span>Refresh Balances</span>
-                </button>
-            </div>
-        </div>
-
-        <!-- Accounts Container Target for HTMX -->
-        <div id="accounts-container">
-            {% include "partials/accounts_grid.html" %}
-        </div>
-
-        <!-- Transactions History Section (Step 4) -->
-        <section class="mt-14 space-y-5">
+        <!-- Transactions History Section -->
+        <section class="space-y-5">
             <!-- Section Header & Filter Toolbar -->
             <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div>
-                    <h2 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                    <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
                         <span>Transaction History</span>
-                    </h2>
-                    <p class="text-xs text-slate-400 mt-0.5">
+                    </h1>
+                    <p class="text-sm text-slate-400 mt-1">
                         Search and filter transactions synced across your assigned accounts.
                     </p>
                 </div>
@@ -132,7 +95,7 @@
                             placeholder="Search description, category..." 
                             hx-get="/partials/transactions"
                             hx-target="#transactions-table-container"
-                            hx-include="#account-select, #direction-select"
+                            hx-include="#account-select"
                             hx-trigger="keyup changed delay:300ms, search"
                             hx-indicator="#table-indicator"
                             class="w-full bg-slate-900/80 border border-slate-700/80 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-colors"
@@ -145,33 +108,17 @@
                         name="account"
                         hx-get="/partials/transactions"
                         hx-target="#transactions-table-container"
-                        hx-include="#search-input, #direction-select"
+                        hx-include="#search-input"
                         hx-trigger="change"
                         hx-indicator="#table-indicator"
                         class="bg-slate-900/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-colors"
                     >
                         <option value="">All Accounts</option>
-                        {% for acc in accounts %}
-                        <option value="{{ acc.name }}" {% if selected_account == acc.name %}selected{% endif %}>
-                            {{ acc.name }}
+                        {% for acc in viewer_account_names %}
+                        <option value="{{ acc }}" {% if selected_account == acc %}selected{% endif %}>
+                            {{ acc }}
                         </option>
                         {% endfor %}
-                    </select>
-
-                    <!-- Flow Filter Dropdown -->
-                    <select 
-                        id="direction-select" 
-                        name="direction"
-                        hx-get="/partials/transactions"
-                        hx-target="#transactions-table-container"
-                        hx-include="#search-input, #account-select"
-                        hx-trigger="change"
-                        hx-indicator="#table-indicator"
-                        class="bg-slate-900/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-colors"
-                    >
-                        <option value="">All Flows</option>
-                        <option value="incoming" {% if selected_direction == 'incoming' %}selected{% endif %}>Inflow (+)</option>
-                        <option value="outgoing" {% if selected_direction == 'outgoing' %}selected{% endif %}>Outflow (-)</option>
                     </select>
 
                     <!-- Spinner Indicator -->

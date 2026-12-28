@@ -73,12 +73,11 @@ def filter_and_paginate_transactions(
     rows: List[TransactionRow],
     q: Optional[str] = None,
     account: Optional[str] = None,
-    direction: Optional[str] = None,
     page: int = 1,
     per_page: int = 25,
 ) -> Tuple[List[TransactionRow], int, int, int]:
     """
-    Filters rows by account, direction and full-text search, then pages them.
+    Filters rows by account and full-text search, then pages them.
     Input: annotated rows plus the filter values and page size.
     Output: (page rows, total_count, total_pages, current_page).
     """
@@ -90,9 +89,6 @@ def filter_and_paginate_transactions(
             if row.transaction.viewer_account.lower() == acc_lower
             or acc_lower in row.transaction.display_account.lower()
         ]
-    if direction and direction.strip():
-        dir_lower = direction.strip().lower()
-        filtered = [row for row in filtered if row.transaction.viewer_flow.lower() == dir_lower]
     if q and q.strip():
         search_terms = q.strip().lower().split()
 

@@ -13,3 +13,4 @@ data/
 .pytest_cache/
 graphify-out/
 .idea/
+/.pi/workflow-gate.json

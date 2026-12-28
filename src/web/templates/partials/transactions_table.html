@@ -11,7 +11,7 @@
         {% if query or selected_account %}
         <button 
             type="button" 
-            onclick="document.getElementById('search-input').value = ''; document.getElementById('account-select').value = ''; htmx.trigger('#search-input', 'input');"
+            onclick="document.getElementById('search-input').value = ''; document.getElementById('account-select').value = ''; htmx.trigger('#search-input', 'search');"
             class="text-indigo-400 hover:text-indigo-300 font-medium transition-colors hover:underline"
         >
             Reset Filters

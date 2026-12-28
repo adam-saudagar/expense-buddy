@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from src.core.utils import parse_date_input
+from src.core.utils import eval_amount_expression, parse_date_input
 from src.services.excel_service import ExcelService
 from src.bot.ui.expense_view import ExpenseView
 from src.bot.ui.income_view import IncomeView
@@ -96,14 +96,14 @@ class TransactionsCog(commands.Cog, name="Transactions"):
 
     @app_commands.command(name="expense", description="Log an expense into Excel (supports custom date)")
     @app_commands.describe(
-        amount="Amount spent (e.g. 12.50)",
+        amount="Amount spent — a number or expression like 10+20 (e.g. 12.50)",
         description="What did you spend on? (e.g. Coffee, Lunch)",
         date="Optional date: YYYY-MM-DD, 'yesterday', or a day like 29 (last 29th). Defaults to today.",
     )
     async def slash_expense(
         self,
         interaction: discord.Interaction,
-        amount: float,
+        amount: str,
         description: str,
         date: Optional[str] = None,
     ):
@@ -114,7 +114,16 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             )
             return
 
-        if amount <= 0:
+        try:
+            amount_val = eval_amount_expression(amount)
+        except ValueError as exc:
+            await interaction.response.send_message(
+                f"⚠️ Invalid amount: `{amount}`. Enter a number or an expression like `10+20`. {exc}",
+                ephemeral=True,
+            )
+            return
+
+        if amount_val <= 0:
             await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
             return
 
@@ -160,7 +169,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         view = ExpenseView(
             author=interaction.user,
             description=description,
-            amount=amount,
+            amount=amount_val,
             categories=categories,
             accounts=accounts,
             account_currencies=account_currencies,
@@ -175,14 +184,14 @@ class TransactionsCog(commands.Cog, name="Transactions"):
 
     @app_commands.command(name="income", description="Log an income into Excel (supports custom date)")
     @app_commands.describe(
-        amount="Amount earned/received (e.g. 3500.00)",
+        amount="Amount earned/received — a number or expression like 10+20 (e.g. 3500.00)",
         description="What was the income from? (e.g. Salary, Freelance)",
         date="Optional date: YYYY-MM-DD, 'yesterday', or a day like 29 (last 29th). Defaults to today.",
     )
     async def slash_income(
         self,
         interaction: discord.Interaction,
-        amount: float,
+        amount: str,
         description: str,
         date: Optional[str] = None,
     ):
@@ -193,7 +202,16 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             )
             return
 
-        if amount <= 0:
+        try:
+            amount_val = eval_amount_expression(amount)
+        except ValueError as exc:
+            await interaction.response.send_message(
+                f"⚠️ Invalid amount: `{amount}`. Enter a number or an expression like `10+20`. {exc}",
+                ephemeral=True,
+            )
+            return
+
+        if amount_val <= 0:
             await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
             return
 
@@ -239,7 +257,7 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         view = IncomeView(
             author=interaction.user,
             description=description,
-            amount=amount,
+            amount=amount_val,
             categories=categories,
             accounts=accounts,
             account_currencies=account_currencies,
@@ -257,18 +275,18 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         description="Log a transfer between accounts in Excel (supports custom date & target amount)",
     )
     @app_commands.describe(
-        amount="Amount to transfer from source account",
+        amount="Amount to transfer — a number or expression like 10+20",
         description="What is the transfer for? (e.g. Savings, Rent, Loan payback)",
         date="Optional date: YYYY-MM-DD, 'yesterday', or a day like 29 (last 29th). Defaults to today.",
-        target_amount="Optional amount received in destination account if currencies differ",
+        target_amount="Optional amount received — a number or expression (if currencies differ)",
     )
     async def slash_transfer(
         self,
         interaction: discord.Interaction,
-        amount: float,
+        amount: str,
         description: str,
         date: Optional[str] = None,
-        target_amount: Optional[float] = None,
+        target_amount: Optional[str] = None,
     ):
         if not self.excel_service.is_authenticated():
             await interaction.response.send_message(
@@ -277,13 +295,33 @@ class TransactionsCog(commands.Cog, name="Transactions"):
             )
             return
 
-        if amount <= 0:
+        try:
+            amount_val = eval_amount_expression(amount)
+        except ValueError as exc:
+            await interaction.response.send_message(
+                f"⚠️ Invalid amount: `{amount}`. Enter a number or an expression like `10+20`. {exc}",
+                ephemeral=True,
+            )
+            return
+
+        if amount_val <= 0:
             await interaction.response.send_message("⚠️ Amount must be greater than 0.", ephemeral=True)
             return
 
-        if target_amount is not None and target_amount <= 0:
-            await interaction.response.send_message("⚠️ Target amount must be greater than 0.", ephemeral=True)
-            return
+        target_amount_val = None
+        if target_amount is not None:
+            try:
+                target_amount_val = eval_amount_expression(target_amount)
+            except ValueError as exc:
+                await interaction.response.send_message(
+                    f"⚠️ Invalid target amount: `{target_amount}`. Enter a number or an expression like `10+20`. {exc}",
+                    ephemeral=True,
+                )
+                return
+
+            if target_amount_val <= 0:
+                await interaction.response.send_message("⚠️ Target amount must be greater than 0.", ephemeral=True)
+                return
 
         date_str = None
         if date:
@@ -327,12 +365,12 @@ class TransactionsCog(commands.Cog, name="Transactions"):
         view = TransferView(
             author=interaction.user,
             description=description,
-            amount=amount,
+            amount=amount_val,
             categories=categories,
             accounts=accounts,
             account_currencies=account_currencies,
             date_str=date_str,
-            target_amount=target_amount,
+            target_amount=target_amount_val,
             on_confirm_callback=self.handle_save_transfer_to_excel,
             recent_accounts=recent_accounts,
             suggested_category=suggested_category if suggested_category in categories else None,

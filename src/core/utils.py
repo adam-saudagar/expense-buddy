@@ -166,6 +166,27 @@ def parse_date_input(val: str) -> Optional[str]:
     return None
 
 
+def eval_amount_expression(raw: str) -> float:
+    """
+    Safely evaluate a simple arithmetic expression from user input.
+    Supports: numbers, +, -, *, /, //, %, parentheses, unary minus/plus.
+    Uses the `simpleeval` library which walks an AST internally — no eval()/exec().
+
+    Input: a raw string like "10+20", "(50+30)*2", "100/3", or "12.50"
+    Returns: the evaluated float
+    Raises: ValueError if the expression is invalid or contains unsupported syntax
+    """
+    cleaned = raw.strip()
+    if not cleaned:
+        raise ValueError("Amount expression is empty")
+    try:
+        from simpleeval import simple_eval
+        result = simple_eval(cleaned)
+        return float(result)
+    except (ImportError, Exception) as exc:
+        raise ValueError(f"Invalid amount expression: {raw}") from exc
+
+
 def parse_serial_date(date_str: str) -> Tuple[int, datetime]:
     """
     Parses a date string into an Excel serial integer and a datetime object.

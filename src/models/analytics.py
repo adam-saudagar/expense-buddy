@@ -121,6 +121,20 @@ class CurrencyTotals:
 
 
 @dataclass(frozen=True)
+class CategoryMonthlySeries:
+    """
+    Monthly expense totals for one category over a rolling window.
+    Input: built by compute_category_monthly_series.
+    Output: parallel month/label/expense lists plus the summed total.
+    """
+
+    months: List[str]
+    labels: List[str]
+    expense: List[float]
+    total_eur: float
+
+
+@dataclass(frozen=True)
 class DescriptionGroup:
     """
     One row of the grouped category drill-down: several transactions read as one spend.

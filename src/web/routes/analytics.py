@@ -11,6 +11,7 @@ from src.web.templates import templates
 from src.web.analytics_service import (
     compute_budget_overview,
     compute_category_breakdown,
+    compute_category_monthly_series,
     compute_monthly_cashflow_series,
     compute_net_worth_series,
     group_by_description,
@@ -114,13 +115,13 @@ async def partial_category_transactions(
 
     accounts = excel_service.get_viewer_accounts("admin")
     account_names = [a.name for a in accounts]
-    transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
+    all_transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
 
     eff_start, eff_end = resolve_date_range(range_key=range, custom_start=start_date, custom_end=end_date)
     cat_clean = category.strip().lower()
 
     filtered = []
-    for tx in transactions:
+    for tx in all_transactions:
         if tx.kind is not TransactionKind.EXPENSE:
             continue
         if tx.category.strip().lower() != cat_clean:
@@ -158,12 +159,18 @@ async def partial_category_transactions(
         )
         transactions = []
 
+    # Monthly expense trend for this category: last 12 months, independent of the
+    # page's date range filter, so the trend stays consistent as the user drills around.
+    monthly_series = compute_category_monthly_series(category, all_transactions)
+
     return templates.TemplateResponse(
         request=request,
         name="partials/analytics_drilldown.html",
         context={
             "title": title,
             "subtitle": subtitle,
+            "category_name": category,
+            "category_monthly_series": monthly_series,
             "transactions": transactions,
             "groups": groups if selected is None else [],
             "selected_group": selected,

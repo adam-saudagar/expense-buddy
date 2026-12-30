@@ -10,6 +10,7 @@ from src.models.analytics import (
     BudgetOverview,
     CashflowSeries,
     CategoryBreakdown,
+    CategoryMonthlySeries,
     CategorySlice,
     DescriptionGroup,
     NetWorthSeries,
@@ -237,6 +238,78 @@ def compute_category_breakdown(
         percentages=percentages,
         total_eur=round(total_expense, 2),
         categories=categories,
+    )
+
+
+def compute_category_monthly_series(
+    category: str,
+    transactions: List[dict],
+    months_limit: int = 12,
+) -> CategoryMonthlySeries:
+    """
+    Computes monthly expense totals in EUR for a single category over the most
+    recent N months. Independent of the page's date range filter — always shows
+    the rolling window so the user sees the long-term trend.
+
+    Input: category name (case-insensitive), all transactions, months_limit.
+    Output: CategoryMonthlySeries with month labels and expense per month.
+    """
+    cat_clean = category.strip().lower()
+    monthly_data: Dict[str, float] = {}
+
+    for tx in transactions:
+        if tx.kind is not TransactionKind.EXPENSE:
+            continue
+        if (tx.category or "").strip().lower() != cat_clean:
+            continue
+
+        d = tx.date
+        if len(d) < 7:
+            continue
+        ym = d[:7]
+        amt_eur = float(tx.amount_eur or 0.0)
+        monthly_data[ym] = monthly_data.get(ym, 0.0) + amt_eur
+
+    # Build a full calendar window of N months, padding gaps with 0.0 so the
+    # chart never silently skips a month with no spend.
+    today = get_current_date()
+    latest_ym = max(monthly_data.keys()) if monthly_data else today[:7]
+    try:
+        end_dt = datetime.strptime(latest_ym, "%Y-%m")
+    except ValueError:
+        end_dt = datetime.strptime(today[:7], "%Y-%m")
+
+    months_in_window: List[str] = []
+    for i in range(months_limit):
+        # Walk backwards from end_dt: i=0 is the latest month, i=months_limit-1 is the oldest
+        yr = end_dt.year
+        mo = end_dt.month - i
+        while mo < 1:
+            mo += 12
+            yr -= 1
+        months_in_window.append(f"{yr:04d}-{mo:02d}")
+    months_in_window.reverse()  # oldest first
+
+    labels = []
+    expense_series = []
+    total = 0.0
+
+    for ym in months_in_window:
+        exp = round(monthly_data.get(ym, 0.0), 2)
+        total += exp
+        try:
+            dt = datetime.strptime(ym, "%Y-%m")
+            label = dt.strftime("%b %Y")
+        except ValueError:
+            label = ym
+        labels.append(label)
+        expense_series.append(exp)
+
+    return CategoryMonthlySeries(
+        months=months_in_window,
+        labels=labels,
+        expense=expense_series,
+        total_eur=round(total, 2),
     )
 
 

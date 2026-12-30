@@ -367,6 +367,7 @@
     let donutChartInstance = null;
     let netWorthChartInstance = null;
     let cashflowChartInstance = null;
+    let monthlyChartInstance = null;
 
     // 1. Initialize Donut Chart
     function initDonutChart(labels, data) {
@@ -581,7 +582,13 @@
         const container = document.getElementById('drilldown-container');
         container.classList.remove('hidden');
         container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        
+
+        // Destroy any previous monthly chart instance before the partial replaces the DOM
+        if (monthlyChartInstance) {
+            monthlyChartInstance.destroy();
+            monthlyChartInstance = null;
+        }
+
         let url = `/analytics/partials/category-transactions?category=${encodeURIComponent(categoryName)}&range=${encodeURIComponent(currentSelectedRange)}`;
         if (currentSelectedRange === 'custom' && currentStartDate && currentEndDate) {
             url += `&start_date=${encodeURIComponent(currentStartDate)}&end_date=${encodeURIComponent(currentEndDate)}`;

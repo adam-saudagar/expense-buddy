@@ -63,7 +63,7 @@
                 <tr>
                     <th class="py-2.5 px-3">Description</th>
                     <th class="py-2.5 px-3 text-center">Transactions</th>
-                    <th class="py-2.5 px-3">Last</th>
+                    <th class="py-2.5 px-3 hidden sm:table-cell">Last</th>
                     <th class="py-2.5 px-3 text-right">EUR (€)</th>
                     <th class="py-2.5 px-2 w-6"></th>
                 </tr>
@@ -83,7 +83,7 @@
                     <td class="py-2.5 px-3 text-center">
                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-700/40 text-slate-300 border border-slate-600/40">{{ group.count }}</span>
                     </td>
-                    <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">{{ group.last_date }}</td>
+                    <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap hidden sm:table-cell">{{ group.last_date }}</td>
                     <td class="py-2.5 px-3 text-right font-mono font-bold text-white whitespace-nowrap">
                         €{{ "%.2f"|format(group.total_eur) }}
                     </td>
@@ -105,9 +105,9 @@
                 <tr>
                     <th class="py-2.5 px-3">Date</th>
                     <th class="py-2.5 px-3">Description</th>
-                    <th class="py-2.5 px-3">Account Flow</th>
-                    <th class="py-2.5 px-3">Type</th>
-                    <th class="py-2.5 px-3 text-right">Original</th>
+                    <th class="py-2.5 px-3 hidden sm:table-cell">Account Flow</th>
+                    <th class="py-2.5 px-3 hidden sm:table-cell">Type</th>
+                    <th class="py-2.5 px-3 text-right hidden sm:table-cell">Original</th>
                     <th class="py-2.5 px-3 text-right">EUR (€)</th>
                 </tr>
             </thead>
@@ -117,10 +117,10 @@
                     <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">{{ tx.date }}</td>
                     <td class="py-2.5 px-3">
                         <div class="font-medium text-white truncate max-w-xs">{{ tx.description }}</div>
-                        <div class="text-[10px] text-slate-500">{{ tx.category }}</div>
+                        <div class="text-[10px] text-slate-500">{{ tx.category }}<span class="sm:hidden"> &middot; {{ tx.display_account }}</span></div>
                     </td>
-                    <td class="py-2.5 px-3 text-slate-400 truncate max-w-[160px]">{{ tx.display_account }}</td>
-                    <td class="py-2.5 px-3">
+                    <td class="py-2.5 px-3 text-slate-400 truncate max-w-[160px] hidden sm:table-cell">{{ tx.display_account }}</td>
+                    <td class="py-2.5 px-3 hidden sm:table-cell">
                         {% if tx.kind.value == 'expense' %}
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">Expense</span>
                         {% elif tx.kind.value == 'income' %}
@@ -129,11 +129,14 @@
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Transfer</span>
                         {% endif %}
                     </td>
-                    <td class="py-2.5 px-3 text-right font-mono font-medium">
+                    <td class="py-2.5 px-3 text-right font-mono font-medium hidden sm:table-cell">
                         {{ tx.currency }} {{ "%.2f"|format(tx.amount) }}
                     </td>
                     <td class="py-2.5 px-3 text-right font-mono font-bold text-white whitespace-nowrap">
                         €{{ "%.2f"|format(tx.amount_eur) }}
+                        {% if tx.currency != 'EUR' %}
+                        <div class="sm:hidden text-[10px] font-medium text-slate-400">{{ tx.currency }} {{ "%.2f"|format(tx.amount) }}</div>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}

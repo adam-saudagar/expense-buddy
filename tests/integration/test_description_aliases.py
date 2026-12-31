@@ -14,11 +14,11 @@ from src.web.analytics_service import group_by_description
 # Both readings total 19.50: grouping moves rows between buckets, it never drops one.
 
 
-def test_alias_table_merges_two_descriptions_into_one_group(aliases_service):
-    """Reads the fixture workbook through the real service and checks the alias grouping."""
-    account_names = [a.name for a in aliases_service.get_viewer_accounts("alice")]
-    transactions = aliases_service.get_viewer_transactions(account_names, is_admin=True)
-    aliases = aliases_service.get_description_aliases()
+def test_alias_table_merges_two_descriptions_into_one_group(aliases_repo):
+    """Reads the fixture through the repository and checks the alias grouping."""
+    account_names = [a.name for a in aliases_repo.get_viewer_accounts("alice")]
+    transactions = aliases_repo.get_viewer_transactions(account_names, is_admin=True)
+    aliases = aliases_repo.get_description_aliases()
     assert aliases == [("Coffee Starbucks", "Coffee"), ("CCD coffee", "Coffee")]
 
     groups = group_by_description(transactions, aliases)

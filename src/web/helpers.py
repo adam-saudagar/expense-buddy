@@ -1,72 +1,7 @@
 from typing import List, Optional, Tuple
 
-from src.core.money import is_zero
-from src.models.analytics import CurrencyTotal, CurrencyTotals
-from src.models.perspective import AccountView, Perspective, TransactionView
+from src.models.perspective import TransactionView
 from src.web.history import TransactionRow
-
-
-def filter_active_accounts(accounts: List[AccountView]) -> List[AccountView]:
-    """
-    Removes settled accounts from a viewer account list for display.
-    Input: AccountView cards from Perspective.account_view.
-    Output: cards whose balance is not effectively zero.
-    """
-    return [acc for acc in accounts if not is_zero(acc.account.balance)]
-
-
-def compute_currency_totals(accounts: List[AccountView], perspective: Perspective) -> CurrencyTotals:
-    """
-    Computes total balance, net position, total in, and total out per currency.
-    Input: AccountView cards and the perspective they are read from.
-    Output: CurrencyTotals in order of first appearance; viewer_net applies
-    Perspective.signed_balance, so a viewer's receivable or payable counts against them
-    rather than for them.
-    """
-    is_admin = perspective is Perspective.ADMIN
-    accumulator: dict[str, dict] = {}
-
-    for acc in accounts:
-        curr = acc.currency or "EUR"
-        if curr not in accumulator:
-            accumulator[curr] = {
-                "balance": 0.0,
-                "viewer_net": 0.0,
-                "total_in": 0.0,
-                "total_out": 0.0,
-                "count": 0,
-            }
-
-        accumulator[curr]["balance"] += acc.current_balance
-        accumulator[curr]["total_in"] += acc.total_in
-        accumulator[curr]["total_out"] += acc.total_out
-        accumulator[curr]["count"] += 1
-        accumulator[curr]["viewer_net"] += perspective.signed_balance(acc.account)
-
-    items = []
-    for curr, data in accumulator.items():
-        net = data["viewer_net"]
-        if is_zero(net):
-            color, label = "neutral", "Settled"
-        elif net > 0:
-            color = "emerald"
-            label = "Net Surplus" if is_admin else "Net Asset / Credit"
-        else:
-            color = "rose"
-            label = "Net Deficit" if is_admin else "Net Due"
-
-        items.append(CurrencyTotal(
-            currency=curr,
-            balance=data["balance"],
-            viewer_net=net,
-            total_in=data["total_in"],
-            total_out=data["total_out"],
-            count=data["count"],
-            color=color,
-            label=label,
-        ))
-
-    return CurrencyTotals(items=items)
 
 
 def filter_and_paginate_transactions(

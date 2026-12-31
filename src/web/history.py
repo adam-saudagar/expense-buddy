@@ -9,8 +9,8 @@ not to the transaction, and only the portal's history table draws it.
 from dataclasses import dataclass
 from typing import List, Optional
 
-from src.models.account import Account
-from src.models.perspective import TransactionView
+from src.models.perspective import AccountView, TransactionView
+from src.services.ledger import account_effect
 
 
 @dataclass(frozen=True)
@@ -41,31 +41,24 @@ def _involves(tx: TransactionView, account_name: str) -> bool:
     }
 
 
-def _balance_delta(tx: TransactionView, account: Account) -> float:
+def _balance_delta(tx: TransactionView, account: AccountView) -> float:
     """
     Input: one transaction view and the account the history is filtered by.
     Output: how much this transaction moves that account's own balance, positive when
-    the balance grows. The side is read from the row's accounts rather than from
-    TransactionView.viewer_flow, which is the viewer's reading of the flow and would
-    make the balance depend on who is looking: money arriving at the account raises it and
-    money leaving lowers it, whatever the account's kind. A transfer counts its target
-    amount when the account receives, since that figure is already in the account's
-    currency. Because the sign follows cash, the figure only reconciles with the card
-    while the workbook's Current Balance uses the same convention.
+    the balance grows. The side is read from the row's canonical accounts rather than
+    from TransactionView.viewer_flow, which is the viewer's reading of the flow and
+    would make the balance depend on who is looking; the delta itself comes from the
+    same ledger rule used for card balances and analytics.
     """
     name = account.name.strip().lower()
     receives = tx.to_account.strip().lower() == name
     sends = tx.from_account.strip().lower() == name
-    if receives == sends:            # neither side, or a self-transfer: nothing moves
-        return 0.0
-
-    incoming = tx.target_amount if (receives and tx.target_amount > 0) else tx.amount
-    return incoming if receives else -incoming
+    return account_effect(receives, sends, tx.amount, tx.target_amount)
 
 
 def annotate_running_balances(
     txs: List[TransactionView],
-    account: Optional[Account],
+    account: Optional[AccountView],
 ) -> List[TransactionRow]:
     """
     Input: every transaction of this viewer and the account the history is filtered by
@@ -84,8 +77,8 @@ def annotate_running_balances(
     # id() keys the balances: two identical transactions are equal and would collide in a
     # dict keyed by the view itself, and the figures must not shift between pages.
     balances: dict[int, float] = {}
-    running = account.opening
-    for tx in sorted(involved, key=lambda t: t.serial_date):
+    running = account.initial
+    for tx in sorted(involved, key=lambda t: (t.date, t.id)):
         running += _balance_delta(tx, account)
         balances[id(tx)] = running
 

@@ -8,14 +8,13 @@ from src.models.rows import cell, money, text
 
 class AccountKind(str, Enum):
     """
-    How an account is classified by the workbook's four classification tables.
-    Note RECEIVABLE's value is spelled "recievable" on purpose: the workbook table is
-    literally named `RecievableTable`, and this is the single place that typo is mapped
-    to a correctly spelled name everywhere else.
+    How an account is classified: the four account kinds of the ledger.
+    The old workbook table was spelled `RecievableTable`; the importer maps that table
+    to this correctly spelled value.
     """
 
     CURRENT = "current"
-    RECEIVABLE = "recievable"
+    RECEIVABLE = "receivable"
     PAYABLE = "payable"
     SAVING = "saving"
 
@@ -24,6 +23,10 @@ class AccountKind(str, Enum):
 class Account:
     """
     One row of the Accounts table, typed.
+
+    Legacy workbook row parser kept for the one-time importer; it is removed together
+    with the Excel service after migration. New code reads AccountView from the
+    repository instead.
 
     Input: built by from_row from a raw Graph row plus its classification.
     Output: immutable value object with no display state and no viewer perspective.

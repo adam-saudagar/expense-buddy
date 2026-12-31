@@ -17,16 +17,7 @@ from src.models.analytics import (
 )
 from src.models.perspective import TransactionView
 from src.models.transaction import TransactionKind
-
-
-def normalize_to_eur(amount: float, currency: str, rates: Dict[str, float]) -> float:
-    """Converts an amount from the specified currency to EUR using rates where EUR = 1.0."""
-    if not amount:
-        return 0.0
-    rate = rates.get(currency.strip().upper(), 1.0)
-    if rate <= 0:
-        rate = 1.0
-    return round(amount / rate, 2)
+from src.services.ledger import account_effect
 
 
 def resolve_date_range(
@@ -93,57 +84,49 @@ def resolve_date_range(
 
 
 def compute_budget_overview(
-    transactions: List[dict],
+    month_expense_eur: float,
+    budget_allowance: Optional[float] = None,
     current_date_str: Optional[str] = None,
 ) -> BudgetOverview:
     """
     Computes current remaining budget, month spend to date, burn rate pace,
     and projected month-end forecast in EUR.
 
-    Input: transactions for the viewer and an optional 'YYYY-MM-DD' reference date
-    (defaults to the configured timezone's today).
-    Output: dict of budget KPIs. 'has_budget' is False when no transaction carries a
-    budget_left value yet, in which case every figure is 0.0 and status is 'none'.
+    Input: the current month's expense spend in EUR (computed by the repository from
+    the stored expense rows), the current month's allowance from the budgets table
+    (None when that month has no budget row), and an optional 'YYYY-MM-DD' reference
+    date (defaults to the configured timezone's today).
+    Output: BudgetOverview; budgets reset monthly, so budget_left is that month's
+    allowance minus month_expense_eur. With no budget row, has_budget is False, every
+    figure is 0.0 and status is 'none'.
     """
     today = datetime.strptime(current_date_str or get_current_date(), "%Y-%m-%d").date()
-    cur_month_str = today.strftime("%Y-%m")
     _, days_in_month = calendar.monthrange(today.year, today.month)
     day_of_month = today.day
     days_left = max(0, days_in_month - day_of_month)
 
-    # Filter transactions for current month
-    cur_month_txs = [
-        tx for tx in transactions
-        if tx.date.startswith(cur_month_str)
-    ]
+    if budget_allowance is None:
+        return BudgetOverview(
+            has_budget=False,
+            budget_allowance=0.0,
+            budget_left=0.0,
+            total_spent_eur=0.0,
+            day_of_month=day_of_month,
+            days_left=days_left,
+            days_in_month=days_in_month,
+            daily_burn_pace=0.0,
+            daily_allowable_pace=0.0,
+            projected_month_end_spend=0.0,
+            projected_surplus_deficit=0.0,
+            runway_days=0.0,
+            status="none",
+            status_label="No Budget Set",
+            status_color="neutral",
+        )
 
-    # Look for the latest recorded budget_left or budget_allowance
-    budget_allowance = 0.0
-    budget_left: Optional[float] = None
-
-    # Check for non-zero budget_allowance in current month
-    for tx in cur_month_txs:
-        allowance = tx.budget.allowance
-        if allowance > 0:
-            budget_allowance += allowance
-
-    # Find the latest budget_left value from the chronological end (newest first)
-    sorted_txs_desc = sorted(
-        transactions,
-        key=lambda tx: (tx.serial_date, tx.date),
-        reverse=True,
-    )
-    for tx in sorted_txs_desc:
-        if tx.budget.left is not None:
-            budget_left = tx.budget.left
-            break
-
-    # No budget_left anywhere means the sheet has no budget for this month yet.
-    # Default it so the arithmetic below cannot raise TypeError on a fresh month.
-    has_budget = budget_left is not None
-    budget_left = budget_left if has_budget else 0.0
-
-    total_spent_eur = budget_allowance - budget_left
+    total_spent_eur = round(float(month_expense_eur), 2)
+    budget_left = round(budget_allowance - total_spent_eur, 2)
+    has_budget = True
 
     # Burn pace calculations
     days_passed = max(1, day_of_month)
@@ -346,7 +329,7 @@ def compute_net_worth_series(
         name = a.name.strip().lower()
         curr = a.currency or "EUR"
         acc_type = a.kind.value
-        bal = a.balance
+        bal = a.current_balance
         acc_currencies[name] = curr
         acc_types[name] = acc_type
         current_balances[name] = bal
@@ -375,14 +358,11 @@ def compute_net_worth_series(
         net_eur = assets_eur - liabilities_eur
         return round(net_eur, 2), round(assets_eur, 2), round(liabilities_eur, 2)
 
-    # Sort transactions chronologically (oldest to newest)
-    sorted_txs = sorted(
-        transactions,
-        key=lambda tx: (tx.serial_date, tx.date)
-    )
+    # Sort transactions chronologically (oldest to newest), id breaking same-day ties
+    sorted_txs = sorted(transactions, key=lambda tx: (tx.date, tx.id))
 
     # Replay chronologically from initial balances
-    running_balances = {a.name.strip().lower(): a.opening for a in accounts}
+    running_balances = {a.name.strip().lower(): a.initial for a in accounts}
 
     daily_points: Dict[str, Tuple[float, float, float]] = {}
 
@@ -395,18 +375,13 @@ def compute_net_worth_series(
         to_acc = tx.to_account.strip().lower()
         amount = float(tx.amount or 0.0)
         target_amount = float(tx.target_amount or amount)
-
-        if tx.kind is TransactionKind.EXPENSE:
-            if from_acc in running_balances:
-                running_balances[from_acc] -= amount
-        elif tx.kind is TransactionKind.INCOME:
-            if to_acc in running_balances:
-                running_balances[to_acc] += amount
-        elif tx.kind is TransactionKind.TRANSFER:
-            if from_acc in running_balances:
-                running_balances[from_acc] -= amount
-            if to_acc in running_balances:
-                running_balances[to_acc] += target_amount
+        for name in running_balances:
+            receives = to_acc == name
+            sends = from_acc == name
+            if receives or sends:
+                running_balances[name] += account_effect(
+                    receives, sends, amount, target_amount
+                )
 
         net_val, assets_val, liab_val = calculate_total_net(running_balances)
         daily_points[d] = (net_val, assets_val, liab_val)

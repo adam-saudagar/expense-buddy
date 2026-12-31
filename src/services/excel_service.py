@@ -367,7 +367,7 @@ class ExcelService:
         # workbook's actual spelling (not a typo) — correcting it breaks classification.
         column_to_account_type = {
             "Current": "current",
-            "Recievable": "recievable",
+            "Recievable": "receivable",
             "Payable": "payable",
             "Saving": "saving",
         }

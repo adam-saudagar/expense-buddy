@@ -119,7 +119,7 @@
                     <td class="py-3.5 px-3 sm:px-6 whitespace-nowrap text-right">
                         <span class="sm:hidden mr-1 text-xs font-bold {% if tx.viewer_flow == 'incoming' %}text-emerald-400{% elif tx.viewer_flow == 'outgoing' %}text-rose-400{% else %}text-indigo-400{% endif %}" aria-hidden="true">{% if tx.viewer_flow == 'incoming' %}&darr;{% elif tx.viewer_flow == 'outgoing' %}&uarr;{% else %}&harr;{% endif %}</span>
                         <span class="font-bold text-sm tracking-tight {% if tx.viewer_flow == 'incoming' %}text-emerald-400{% elif tx.viewer_flow == 'outgoing' %}text-rose-400{% else %}text-indigo-400{% endif %}">
-                            {% if tx.viewer_flow == 'incoming' %}+{% endif %}{{ tx.amount | format_currency(tx.currency, is_admin) }}
+                            {% if tx.viewer_flow == 'incoming' %}+{% endif %}{{ tx.display_amount | format_currency(tx.currency, is_admin) }}
                         </span>
                     </td>
 

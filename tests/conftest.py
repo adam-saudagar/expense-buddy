@@ -1,6 +1,7 @@
 import csv
 import sys
 from pathlib import Path
+from typing import Any, Dict, List
 
 import pytest
 
@@ -8,140 +9,206 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.models.columns import ACCOUNTS, TRANSACTIONS
-from src.services.excel_service import ExcelService
+from src.core.utils import excel_serial_to_date
+from src.models.account import AccountKind
+from src.models.transaction import TransactionKind
+from src.services.db import create_db_engine, session_scope
+from src.services.orm import (
+    Account,
+    Base,
+    Budget,
+    Category,
+    Currency,
+    DescriptionAlias,
+    Transaction,
+)
+from src.services.repository import ExpenseRepository
 
 FIXTURES_ROOT = Path(__file__).resolve().parent / "fixtures"
 FIXTURES = FIXTURES_ROOT / "analytics"
 
+# Workbook classification sheets land as account kinds; the old RecievableTable name is
+# spelled that way on purpose in the fixtures.
+_CLASSIFICATION_FILES = {
+    "currenttable": AccountKind.CURRENT,
+    "recievabletable": AccountKind.RECEIVABLE,
+    "receivabletable": AccountKind.RECEIVABLE,
+    "payabletable": AccountKind.PAYABLE,
+    "savingtable": AccountKind.SAVING,
+}
 
-def _coerce(field: str):
+
+def _read_rows(path: Path) -> List[Dict[str, str]]:
     """
-    Restores a CSV field to the type Graph would have sent.
-    Input: one raw CSV cell as text.
-    Output: int or float for numeric cells, "" for an empty cell, the text otherwise.
-    Graph sends numbers as numbers and blank cells as empty strings; a CSV holds
-    everything as text, so without this the fixture would feed serial dates in as
-    strings and every date comparison would silently fail.
+    Input: path of a CSV fixture sheet with a header row.
+    Output: one dict per data row keyed by header name.
     """
-    if field == "":
-        return ""
+    with path.open(newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _parse_float(value: Any, default: float = 0.0) -> float:
+    """
+    Input: a raw CSV cell value and the fallback for blanks or non-numbers.
+    Output: the cell as a float, or default.
+    """
+    if value is None or str(value).strip() == "":
+        return default
     try:
-        return int(field)
+        return float(value)
     except ValueError:
-        pass
+        return default
+
+
+def _serial_to_iso(value: str) -> str:
+    """
+    Input: a fixture date cell, either an Excel serial number or an ISO date string.
+    Output: the date as 'YYYY-MM-DD'.
+    """
+    cleaned = value.strip()
     try:
-        return float(field)
+        return excel_serial_to_date(float(cleaned))
     except ValueError:
-        return field
+        return cleaned
 
 
-def _load_table(path: Path, columns: dict) -> list:
+def _classification_map(directory: Path) -> Dict[str, AccountKind]:
     """
-    Loads one fixture sheet from CSV.
-    Input: the CSV path and the column map the table must match (TRANSACTIONS or ACCOUNTS).
-    Output: rows of cells, positionally identical to what Graph returns.
-    Fails when the header names a known column at the wrong index, so the fixture also
-    guards the column map itself.
+    Input: fixture directory that may hold <Kind>Table.csv sheets.
+    Output: mapping lowercased account name -> AccountKind for those sheets.
     """
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.reader(handle)
-        header = next(reader)
-        for index, name in enumerate(header):
-            assert columns.get(name, index) == index, (
-                f"{path.name}: column {name!r} is at index {index}, "
-                f"but the model expects {columns[name]}"
-            )
-        return [[_coerce(cell) for cell in row] for row in reader]
-
-
-def _load_classification(path: Path) -> list:
-    """
-    Loads one single-column classification sheet (RecievableTable.csv and friends).
-    Input: the CSV path; its first row is a header such as "Account".
-    Output: one-cell rows, which is what get_account_types reads.
-    """
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.reader(handle)
-        next(reader)
-        return [[_coerce(row[0])] for row in reader if row]
-
-
-def _load_aliases(path: Path) -> list:
-    """
-    Loads the DescriptionAliases sheet.
-    Input: the CSV path; its first row is a header such as "description,group".
-    Output: two-cell rows, which is what get_description_aliases reads.
-    """
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.reader(handle)
-        next(reader)
-        return [[_coerce(cell) for cell in row] for row in reader if row]
-
-
-def build_fixture_service(directory: Path) -> ExcelService:
-    """
-    Builds an ExcelService backed by one directory of CSV sheets.
-    Input: a directory holding accounts.csv, transactions.csv and any <Name>Table.csv
-    classification list.
-    Output: an ExcelService whose get_table_rows is the only replaced method. Graph's
-    transport is faked; Account/Transaction parsing, Perspective and analytics all run
-    for real.
-    """
-    tables = {
-        "Accounts": _load_table(directory / "accounts.csv", ACCOUNTS),
-        "Transactions": _load_table(directory / "transactions.csv", TRANSACTIONS),
-    }
+    kinds: Dict[str, AccountKind] = {}
     for path in directory.glob("*Table.csv"):
-        tables[path.stem] = _load_classification(path)
-    if (directory / "DescriptionAliases.csv").exists():
-        tables["DescriptionAliases"] = _load_aliases(directory / "DescriptionAliases.csv")
+        kind = _CLASSIFICATION_FILES.get(path.stem.lower())
+        if kind is None:
+            continue
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.reader(handle)
+            next(reader, None)
+            for row in reader:
+                if row and row[0].strip():
+                    kinds[row[0].strip().lower()] = kind
+    return kinds
 
-    svc = ExcelService.__new__(ExcelService)
-    svc.file_path = "fixtures/Expenses.xlsx"
-    svc._categories_cache = {}
-    svc._columns_cache = {}
-    svc._account_types_cache = None
-    svc._accounts_cache = None
-    svc._account_currencies_cache = None
-    svc._exchange_rates_cache = None
-    svc._table_rows_cache = {}
-    svc.get_table_rows = lambda table_name, force_refresh=False: tables.get(table_name, [])
-    return svc
+
+def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepository:
+    """
+    Input: a fixture directory of CSV sheets and the dedicated SQLite file path for
+    this fixture (never the production data/expense.db).
+    Output: an ExpenseRepository whose database was created from the ORM metadata and
+    seeded from the CSVs; the repository and view layers run for real against it.
+    """
+    engine = create_db_engine(db_path)
+    Base.metadata.create_all(engine)
+    kinds = _classification_map(directory)
+
+    with session_scope(engine) as session:
+        session.add(Currency(code="EUR", rate_to_eur=1.0))
+
+        accounts_by_name: Dict[str, Account] = {}
+        for row in _read_rows(directory / "accounts.csv"):
+            name = (row.get("name") or "").strip()
+            if not name:
+                continue
+            account = Account(
+                name=name,
+                currency=(row.get("currency") or "EUR").strip() or "EUR",
+                kind=kinds.get(name.lower(), AccountKind.CURRENT).value,
+                opening_balance=_parse_float(row.get("opening")),
+                description=(row.get("description") or "").strip(),
+                viewer=(row.get("viewer") or "").strip().lower() or None,
+            )
+            session.add(account)
+            accounts_by_name[name.lower()] = account
+        session.flush()
+
+        categories_by_key: Dict[tuple, Category] = {}
+        budgets: Dict[str, float] = {}
+        for row in _read_rows(directory / "transactions.csv"):
+            kind = TransactionKind((row.get("kind") or "expense").strip().lower())
+            date_iso = _serial_to_iso(row.get("date") or "")
+            category_name = (row.get("category") or "").strip() or "General"
+            key = (kind.value, category_name)
+            if key not in categories_by_key:
+                category = Category(kind=kind.value, name=category_name)
+                session.add(category)
+                session.flush()
+                categories_by_key[key] = category
+
+            from_name = (row.get("from_account") or "").strip()
+            to_name = (row.get("to_account") or "").strip()
+            from_account = (
+                accounts_by_name.get(from_name.lower())
+                if from_name and from_name != "-"
+                else None
+            )
+            to_account = (
+                accounts_by_name.get(to_name.lower())
+                if to_name and to_name != "-"
+                else None
+            )
+            amount = _parse_float(row.get("amount"))
+            target_amount = _parse_float(row.get("target_amount"), amount)
+            session.add(
+                Transaction(
+                    date=date_iso,
+                    description=(row.get("description") or category_name).strip(),
+                    kind=kind.value,
+                    category_id=categories_by_key[key].id,
+                    from_account_id=from_account.id if from_account else None,
+                    to_account_id=to_account.id if to_account else None,
+                    amount=amount,
+                    target_amount=target_amount,
+                )
+            )
+
+            allowance = _parse_float(row.get("allowance"))
+            if allowance > 0:
+                month = date_iso[:7]
+                budgets[month] = budgets.get(month, 0.0) + allowance
+
+        for month, allowance in budgets.items():
+            session.add(Budget(month=month, allowance=allowance))
+
+        aliases_path = directory / "DescriptionAliases.csv"
+        if aliases_path.exists():
+            seen = set()
+            for row in _read_rows(aliases_path):
+                description = (row.get("description") or "").strip()
+                group = (row.get("group") or "").strip()
+                if description and group and description not in seen:
+                    seen.add(description)
+                    session.add(
+                        DescriptionAlias(description=description, group_name=group)
+                    )
+
+    return ExpenseRepository(engine=engine)
 
 
 @pytest.fixture
-def excel_service() -> ExcelService:
+def analytics_repo(tmp_path) -> ExpenseRepository:
     """
-    Builds an ExcelService backed by the analytics fixture workbook.
-    Input: none. The workbook lives in tests/fixtures/analytics/ as CSV sheets whose
-    shapes match the Accounts and Transactions tables.
-    Output: an ExcelService whose get_table_rows is the only replaced method. Graph's
-    transport is faked; Account/Transaction parsing, Perspective and analytics all run
-    for real.
+    Input: pytest tmp_path.
+    Output: repository over the analytics fixture dataset in its own SQLite file.
     """
-    return build_fixture_service(FIXTURES)
+    return build_fixture_repository(FIXTURES, tmp_path / "analytics.db")
 
 
 @pytest.fixture
-def running_balance_service() -> ExcelService:
+def running_balance_repo(tmp_path) -> ExpenseRepository:
     """
-    Builds an ExcelService backed by the running-balance fixture workbook.
-    Input: none. tests/fixtures/running_balance/ holds one receivable account in
-    RecievableTable.csv plus its five transactions.
-    Output: an ExcelService over that workbook, same seam as excel_service, so an account's
-    kind comes from the classification sheet rather than being asserted by the test.
+    Input: pytest tmp_path.
+    Output: repository over the running-balance fixture dataset (one receivable
+    account in RecievableTable.csv plus its transactions) in its own SQLite file.
     """
-    return build_fixture_service(FIXTURES_ROOT / "running_balance")
+    return build_fixture_repository(FIXTURES_ROOT / "running_balance", tmp_path / "running_balance.db")
 
 
 @pytest.fixture
-def aliases_service() -> ExcelService:
+def aliases_repo(tmp_path) -> ExpenseRepository:
     """
-    Builds an ExcelService backed by the alias fixture workbook.
-    Input: none. tests/fixtures/aliases/ holds one account, four transactions and a
-    DescriptionAliases sheet naming two of those descriptions as one group.
-    Output: an ExcelService over that workbook, same seam as excel_service, so the alias
-    table is read by the real get_description_aliases rather than handed to the test.
+    Input: pytest tmp_path.
+    Output: repository over the aliases fixture dataset (one account, three
+    transactions and a DescriptionAliases sheet) in its own SQLite file.
     """
-    return build_fixture_service(FIXTURES_ROOT / "aliases")
+    return build_fixture_repository(FIXTURES_ROOT / "aliases", tmp_path / "aliases.db")

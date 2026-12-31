@@ -12,6 +12,9 @@ load_dotenv(BASE_DIR / ".env")
 DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+# SQLite database file (created by Alembic migrations)
+DB_PATH = Path(os.getenv("DB_PATH", str(DATA_DIR / "expense.db")))
+
 # Discord Configuration
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
 

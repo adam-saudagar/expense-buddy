@@ -22,5 +22,5 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy project files
 COPY . .
 
-# Ensure data directory exists for token cache and logs
+# Ensure data directory exists for the SQLite database, settings and logs
 RUN mkdir -p /app/data

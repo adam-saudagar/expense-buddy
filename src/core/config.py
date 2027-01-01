@@ -18,12 +18,6 @@ DB_PATH = Path(os.getenv("DB_PATH", str(DATA_DIR / "expense.db")))
 # Discord Configuration
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
 
-# Microsoft Graph Configuration
-MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
-MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")
-MS_TENANT_ID = os.getenv("MS_TENANT_ID", "common")
-EXCEL_FILE_PATH = os.getenv("EXCEL_FILE_PATH", "Expenses.xlsx")
-
 # Web Portal Configuration
 WEB_HOST = os.getenv("WEB_HOST", "0.0.0.0")
 WEB_PORT = int(os.getenv("WEB_PORT", os.getenv("PORT", 8000)))

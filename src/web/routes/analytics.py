@@ -5,8 +5,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from src.core.utils import get_current_date
 from src.models.transaction import TransactionKind
-from src.web.deps import excel_service
+from src.web.deps import repository
 from src.web.templates import templates
 from src.web.analytics_service import (
     compute_budget_overview,
@@ -35,10 +36,10 @@ async def analytics_page(
     if viewer.lower() != "admin":
         return RedirectResponse(url="/", status_code=303)
 
-    accounts = excel_service.get_viewer_accounts("admin")
+    accounts = repository.get_viewer_accounts("admin")
     account_names = [a.name for a in accounts]
-    transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
-    rates = excel_service.get_exchange_rates()
+    transactions = repository.get_viewer_transactions(account_names, is_admin=True)
+    rates = repository.get_exchange_rates()
 
     # Extract unique months for quick selector pills
     unique_months = set()
@@ -51,7 +52,13 @@ async def analytics_page(
 
     eff_start, eff_end = resolve_date_range(range_key=range, custom_start=start_date, custom_end=end_date)
 
-    budget_overview = compute_budget_overview(transactions)
+    today = get_current_date()
+    current_month = today[:7]
+    budget_overview = compute_budget_overview(
+        repository.get_month_expense_eur(current_month),
+        repository.get_budget(current_month),
+        today,
+    )
     category_breakdown = compute_category_breakdown(transactions, start_date=eff_start, end_date=eff_end)
     net_worth_data = compute_net_worth_series(accounts, transactions, rates)
     cashflow_data = compute_monthly_cashflow_series(transactions, months_limit=12)
@@ -113,9 +120,9 @@ async def partial_category_transactions(
     if not viewer or viewer.lower() != "admin":
         return Response(content="", headers={"HX-Redirect": "/login"})
 
-    accounts = excel_service.get_viewer_accounts("admin")
+    accounts = repository.get_viewer_accounts("admin")
     account_names = [a.name for a in accounts]
-    all_transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
+    all_transactions = repository.get_viewer_transactions(account_names, is_admin=True)
 
     eff_start, eff_end = resolve_date_range(range_key=range, custom_start=start_date, custom_end=end_date)
     cat_clean = category.strip().lower()
@@ -139,7 +146,7 @@ async def partial_category_transactions(
     # A group_key selects one merged group by its normalised key, recomputed here from
     # the same filtered set so the grouping the reader clicked is the grouping it gets.
     # The alias table is read per request but cached, so naming a merge costs nothing.
-    groups = group_by_description(filtered, excel_service.get_description_aliases())
+    groups = group_by_description(filtered, repository.get_description_aliases())
     selected = None
     if group_key:
         wanted = group_key.strip().lower()
@@ -192,9 +199,9 @@ async def partial_date_transactions(
     if not viewer or viewer.lower() != "admin":
         return Response(content="", headers={"HX-Redirect": "/login"})
 
-    accounts = excel_service.get_viewer_accounts("admin")
+    accounts = repository.get_viewer_accounts("admin")
     account_names = [a.name for a in accounts]
-    transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
+    transactions = repository.get_viewer_transactions(account_names, is_admin=True)
 
     target_date = date.strip()
     filtered = [tx for tx in transactions if tx.date.strip() == target_date]
@@ -234,9 +241,9 @@ async def api_category_chart(
     if not viewer or viewer.lower() != "admin":
         return JSONResponse(status_code=403, content={"error": "Unauthorized"})
 
-    accounts = excel_service.get_viewer_accounts("admin")
+    accounts = repository.get_viewer_accounts("admin")
     account_names = [a.name for a in accounts]
-    transactions = excel_service.get_viewer_transactions(account_names, is_admin=True)
+    transactions = repository.get_viewer_transactions(account_names, is_admin=True)
 
     eff_start, eff_end = resolve_date_range(range_key=range, custom_start=start_date, custom_end=end_date)
     breakdown = compute_category_breakdown(transactions, start_date=eff_start, end_date=eff_end)

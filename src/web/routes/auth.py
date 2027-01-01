@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Form, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from src.web.deps import excel_service
+from src.web.deps import repository
 from src.web.templates import templates
 
 router = APIRouter(tags=["auth"])
@@ -23,21 +23,11 @@ async def login_action(
 ):
     """
     HTMX login handler:
-    - Validates against Viewers table in Excel.
+    - Validates the username/password against the viewers table (hashed passwords).
     - If valid: sets session and instructs HTMX to redirect to '/' via HX-Redirect.
     - If invalid: returns partial HTML error banner into '#error-container'.
     """
-    if not excel_service.is_authenticated():
-        return templates.TemplateResponse(
-            request=request,
-            name="partials/login_error.html",
-            context={
-                "error_message": "Microsoft 365 is not connected yet. Please run '/setup' in Discord to complete first-time authentication.",
-            },
-            status_code=200,
-        )
-
-    canonical_user = excel_service.authenticate_viewer(username, password)
+    canonical_user = repository.authenticate_viewer(username, password)
     if canonical_user:
         request.session["viewer"] = canonical_user
         return Response(content="", headers={"HX-Redirect": "/"})

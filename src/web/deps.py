@@ -1,7 +1,3 @@
-from src.services.excel_service import ExcelService
+from src.services.repository import ExpenseRepository
 
-excel_service = ExcelService()
-
-
-def get_excel_service() -> ExcelService:
-    return excel_service
+repository = ExpenseRepository()

@@ -74,7 +74,7 @@ class TransactionView:
     currency: str
     amount: float
     display_amount: float
-    target_amount: float
+    target_amount: Optional[float]
     amount_eur: float
 
 
@@ -223,7 +223,7 @@ class Perspective(Enum):
         from_account: str,
         to_account: str,
         amount: float,
-        target_amount: float,
+        target_amount: Optional[float],
         is_from: bool,
         is_to: bool,
         currency: str,
@@ -243,7 +243,10 @@ class Perspective(Enum):
         show_other_side = self is Perspective.ADMIN
         display_amount = (
             target_amount
-            if is_to and not is_from and target_amount > 0
+            if is_to
+            and not is_from
+            and target_amount is not None
+            and target_amount > 0
             else amount
         )
         return TransactionView(

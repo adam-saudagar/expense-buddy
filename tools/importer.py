@@ -234,7 +234,6 @@ def import_workbook(
                 skipped_zero_amount += 1
                 continue
             raise ValueError(f"Transactions row {index} has a negative amount")
-        resolved_target = target if target is not None and target > 0 else amount
         category_name = _ensure_category(
             category_names, added_categories, kind_text, category_text or "General"
         )
@@ -279,6 +278,16 @@ def import_workbook(
             from_key = from_name.lower()
             to_key = to_name.lower()
 
+        target_value: Optional[float] = None
+        if kind_text == "transfer":
+            from_currency = accounts_by_key[from_key]["currency"].upper()
+            to_currency = accounts_by_key[to_key]["currency"].upper()
+            if from_currency != to_currency:
+                if target is None or target <= 0:
+                    raise ValueError(
+                        f"Transactions row {index} is a cross-currency transfer without a target amount"
+                    )
+                target_value = target
         parsed_transactions.append(
             {
                 "date": date_iso,
@@ -288,7 +297,7 @@ def import_workbook(
                 "from_key": from_key,
                 "to_key": to_key,
                 "amount": amount,
-                "target_amount": resolved_target,
+                "target_amount": target_value,
             }
         )
 
@@ -312,7 +321,7 @@ def import_workbook(
                 "from_key": account["key"] if opening < 0 else None,
                 "to_key": account["key"] if opening > 0 else None,
                 "amount": amount,
-                "target_amount": amount,
+                "target_amount": None,
             }
         )
 

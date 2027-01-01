@@ -163,7 +163,7 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
                     from_account_id=account.id if opening < 0 else None,
                     to_account_id=account.id if opening > 0 else None,
                     amount=amount,
-                    target_amount=amount,
+                    target_amount=None,
                 )
             )
 
@@ -187,7 +187,6 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
                 else None
             )
             amount = _parse_float(row.get("amount"))
-            target_amount = _parse_float(row.get("target_amount"), amount)
             session.add(
                 Transaction(
                     date=date_iso,
@@ -197,7 +196,7 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
                     from_account_id=from_account.id if from_account else None,
                     to_account_id=to_account.id if to_account else None,
                     amount=amount,
-                    target_amount=target_amount,
+                    target_amount=None,
                 )
             )
 

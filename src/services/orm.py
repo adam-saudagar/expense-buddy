@@ -77,7 +77,7 @@ class Transaction(Base):
         ForeignKey("accounts.id"), nullable=True
     )
     amount: Mapped[float] = mapped_column(Float, nullable=False)
-    target_amount: Mapped[float] = mapped_column(Float, nullable=False)
+    target_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     category: Mapped["Category"] = relationship("Category")
     from_account: Mapped[Optional["Account"]] = relationship(

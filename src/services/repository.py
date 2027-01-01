@@ -419,7 +419,8 @@ class ExpenseRepository:
         """
         Input: transaction kind, date (human-friendly date string normalised to
         YYYY-MM-DD), description, category, account names ('-' or None for an absent
-        side), amount and optional target amount (defaults to amount).
+        side), amount and an optional target amount (only valid for a transfer between
+        accounts in different currencies; ignored/nullable otherwise).
         Output: the new transaction id. Raises RepositoryError for an invalid date, amount,
         category, missing/forbidden account side, or unknown account/category.
         """
@@ -430,8 +431,12 @@ class ExpenseRepository:
         value = _as_float(amount, "Amount")
         if value <= 0:
             raise ValidationError("Amount must be greater than 0")
-        target = value if target_amount is None else _as_float(target_amount, "Target amount")
-        if target <= 0:
+        provided_target = (
+            None
+            if target_amount is None
+            else _as_float(target_amount, "Target amount")
+        )
+        if provided_target is not None and provided_target <= 0:
             raise ValidationError("Target amount must be greater than 0")
         category_name = (category or "").strip()
         if not category_name:
@@ -459,6 +464,18 @@ class ExpenseRepository:
             category_row = self._category_by_name(session, kind, category_name)
             from_row = self._account_by_name(session, from_name) if from_name else None
             to_row = self._account_by_name(session, to_name) if to_name else None
+            stored_target: Optional[float] = None
+            if kind is TransactionKind.TRANSFER:
+                from_currency = (from_row.currency or "EUR").upper()
+                to_currency = (to_row.currency or "EUR").upper()
+                if from_currency != to_currency:
+                    if provided_target is None:
+                        raise ValidationError(
+                            "A cross-currency transfer needs a target amount"
+                        )
+                    stored_target = provided_target
+            elif provided_target is not None:
+                raise ValidationError("Target amount is only valid for transfers")
             row = Transaction(
                 date=iso_date,
                 description=clean_description,
@@ -467,7 +484,7 @@ class ExpenseRepository:
                 from_account_id=from_row.id if from_row else None,
                 to_account_id=to_row.id if to_row else None,
                 amount=value,
-                target_amount=target,
+                target_amount=stored_target,
             )
             session.add(row)
             session.flush()
@@ -890,7 +907,11 @@ class ExpenseRepository:
                         from_account=from_name,
                         to_account=to_name,
                         amount=float(tx.amount),
-                        target_amount=float(tx.target_amount),
+                        target_amount=(
+                            float(tx.target_amount)
+                            if tx.target_amount is not None
+                            else None
+                        ),
                         is_from=is_from,
                         is_to=is_to,
                         currency=currency,

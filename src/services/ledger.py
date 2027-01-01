@@ -1,15 +1,16 @@
-from typing import Dict
+from typing import Dict, Optional
 
 
-def incoming_amount(amount: float, target_amount: float) -> float:
+def incoming_amount(amount: float, target_amount: Optional[float]) -> float:
     """
-    Input: a transaction's source amount and its configured target amount.
+    Input: a transaction's source amount and its optional target amount (only set for
+    cross-currency transfers).
     Output: the amount credited to the receiving account in its own currency — the
-    target amount when positive, otherwise the source amount — rounded to cents.
+    target amount when present and positive, otherwise the source amount — rounded to cents.
     """
     credited = (
         float(target_amount)
-        if target_amount and float(target_amount) > 0
+        if target_amount is not None and float(target_amount) > 0
         else float(amount)
     )
     return round(credited, 2)
@@ -24,11 +25,11 @@ def outgoing_amount(amount: float) -> float:
 
 
 def account_effect(
-    receives: bool, sends: bool, amount: float, target_amount: float
+    receives: bool, sends: bool, amount: float, target_amount: Optional[float]
 ) -> float:
     """
     Input: whether the transaction credits / debits this account, the source amount
-    and the target amount.
+    and the optional target amount.
     Output: the signed change to this account's balance: +credited when only receiving,
     -source when only sending, their difference for a self-transfer, and 0.0 when
     neither side matches. This is the single accounting rule used by account balances,

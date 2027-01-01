@@ -15,7 +15,6 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 class Base(DeclarativeBase):
     """Declarative base shared by every ORM table."""
 
-
 class Account(Base):
     """One row of the accounts table."""
 
@@ -31,7 +30,6 @@ class Account(Base):
     name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     currency: Mapped[str] = mapped_column(String, nullable=False, default="EUR")
     kind: Mapped[str] = mapped_column(String, nullable=False, default="current")
-    opening_balance: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     viewer: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 

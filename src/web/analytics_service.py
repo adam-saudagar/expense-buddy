@@ -361,8 +361,8 @@ def compute_net_worth_series(
     # Sort transactions chronologically (oldest to newest), id breaking same-day ties
     sorted_txs = sorted(transactions, key=lambda tx: (tx.date, tx.id))
 
-    # Replay chronologically from initial balances
-    running_balances = {a.name.strip().lower(): a.initial for a in accounts}
+    # Replay chronologically from zero; opening balances are opening transfer rows
+    running_balances = {a.name.strip().lower(): 0.0 for a in accounts}
 
     daily_points: Dict[str, Tuple[float, float, float]] = {}
 

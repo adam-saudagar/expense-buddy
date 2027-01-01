@@ -1,3 +1,4 @@
+from src.models.transaction import TransactionKind
 from src.web.analytics_service import group_by_description
 
 # Hand-computed from tests/fixtures/aliases, whose DescriptionAliases sheet names two
@@ -17,7 +18,11 @@ from src.web.analytics_service import group_by_description
 def test_alias_table_merges_two_descriptions_into_one_group(aliases_repo):
     """Reads the fixture through the repository and checks the alias grouping."""
     account_names = [a.name for a in aliases_repo.get_viewer_accounts("alice")]
-    transactions = aliases_repo.get_viewer_transactions(account_names, is_admin=True)
+    transactions = [
+        tx
+        for tx in aliases_repo.get_viewer_transactions(account_names, is_admin=True)
+        if tx.kind is TransactionKind.EXPENSE
+    ]
     aliases = aliases_repo.get_description_aliases()
     assert aliases == [("Coffee Starbucks", "Coffee"), ("CCD coffee", "Coffee")]
 

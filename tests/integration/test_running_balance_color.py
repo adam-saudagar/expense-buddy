@@ -53,7 +53,6 @@ def _account_view_for(account, perspective: Perspective, balance=None):
         name=account.name,
         currency=account.currency,
         kind=account.kind,
-        opening=account.initial,
         total_in=account.total_in,
         total_out=account.total_out,
         description=account.description,
@@ -170,11 +169,12 @@ def test_balance_column_disappears_without_an_account_filter(running_balance_rep
 def test_newest_balance_row_equals_the_stored_balance(running_balance_repo, name, kind):
     """
     Every account kind: the last history balance is the balance the card shows, and the
-    fixture's own arithmetic (opening + in - out) matches that derived figure.
+    fixture's own arithmetic (in - out, with opening balances as opening transfers)
+    matches that derived figure.
     """
     account = next(a for a in running_balance_repo.get_viewer_accounts("alice") if a.name == name)
     assert account.kind is kind
-    assert account.balance == account.opening + account.total_in - account.total_out
+    assert account.balance == round(account.total_in - account.total_out, 2)
 
     for is_admin in (False, True):
         rows = annotate_running_balances(

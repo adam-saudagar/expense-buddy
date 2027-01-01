@@ -64,10 +64,10 @@ def annotate_running_balances(
     Input: every transaction of this viewer and the account the history is filtered by
     (None when nothing is filtered).
     Output: the same transactions in the same order as rows, each carrying that account's
-    balance after it, accumulated from its opening balance over the account's whole
-    history in the account's own sign convention — so the figures are the same whoever is
-    looking, and a search filter hides rows without re-basing them. Every balance is None
-    when no account is filtered.
+    balance after it, accumulated from zero over the account's whole history (opening
+    balances are themselves opening transfer rows) in the account's own sign convention
+    — so the figures are the same whoever is looking, and a search filter hides rows
+    without re-basing them. Every balance is None when no account is filtered.
     """
     if account is None:
         return [TransactionRow(transaction=tx, balance=None) for tx in txs]
@@ -77,7 +77,7 @@ def annotate_running_balances(
     # id() keys the balances: two identical transactions are equal and would collide in a
     # dict keyed by the view itself, and the figures must not shift between pages.
     balances: dict[int, float] = {}
-    running = account.initial
+    running = 0.0
     for tx in sorted(involved, key=lambda t: (t.date, t.id)):
         running += _balance_delta(tx, account)
         balances[id(tx)] = running

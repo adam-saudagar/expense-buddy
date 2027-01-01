@@ -106,6 +106,7 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
         session.add(Currency(code="EUR", rate_to_eur=1.0))
 
         accounts_by_name: Dict[str, Account] = {}
+        openings_by_name: Dict[str, float] = {}
         for row in _read_rows(directory / "accounts.csv"):
             name = (row.get("name") or "").strip()
             if not name:
@@ -114,26 +115,64 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
                 name=name,
                 currency=(row.get("currency") or "EUR").strip() or "EUR",
                 kind=kinds.get(name.lower(), AccountKind.CURRENT).value,
-                opening_balance=_parse_float(row.get("opening")),
                 description=(row.get("description") or "").strip(),
                 viewer=(row.get("viewer") or "").strip().lower() or None,
             )
             session.add(account)
             accounts_by_name[name.lower()] = account
+            openings_by_name[name.lower()] = _parse_float(row.get("opening"))
         session.flush()
 
+        transaction_rows = _read_rows(directory / "transactions.csv")
+        dates = [
+            _serial_to_iso(row.get("date") or "")
+            for row in transaction_rows
+            if (row.get("date") or "").strip()
+        ]
+        opening_date = min(dates) if dates else "1970-01-01"
+
         categories_by_key: Dict[tuple, Category] = {}
-        budgets: Dict[str, float] = {}
-        for row in _read_rows(directory / "transactions.csv"):
-            kind = TransactionKind((row.get("kind") or "expense").strip().lower())
-            date_iso = _serial_to_iso(row.get("date") or "")
-            category_name = (row.get("category") or "").strip() or "General"
-            key = (kind.value, category_name)
+
+        def category_for(kind_value: str, name: str) -> Category:
+            """
+            Input: transaction kind value and category name.
+            Output: the existing fixture Category row, creating it once if needed.
+            """
+            key = (kind_value, name.lower())
             if key not in categories_by_key:
-                category = Category(kind=kind.value, name=category_name)
+                category = Category(kind=kind_value, name=name)
                 session.add(category)
                 session.flush()
                 categories_by_key[key] = category
+            return categories_by_key[key]
+
+        # Opening balances are opening transfer rows, matching how the importer seeds
+        # them: positive credits the account, negative debits it.
+        for name_lower, opening in openings_by_name.items():
+            if _parse_float(opening) == 0.0:
+                continue
+            account = accounts_by_name[name_lower]
+            opening_category = category_for("transfer", "Initial")
+            amount = abs(opening)
+            session.add(
+                Transaction(
+                    date=opening_date,
+                    description="Opening Balance",
+                    kind="transfer",
+                    category_id=opening_category.id,
+                    from_account_id=account.id if opening < 0 else None,
+                    to_account_id=account.id if opening > 0 else None,
+                    amount=amount,
+                    target_amount=amount,
+                )
+            )
+
+        budgets: Dict[str, float] = {}
+        for row in transaction_rows:
+            kind = TransactionKind((row.get("kind") or "expense").strip().lower())
+            date_iso = _serial_to_iso(row.get("date") or "")
+            category_name = (row.get("category") or "").strip() or "General"
+            category = category_for(kind.value, category_name)
 
             from_name = (row.get("from_account") or "").strip()
             to_name = (row.get("to_account") or "").strip()
@@ -154,7 +193,7 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
                     date=date_iso,
                     description=(row.get("description") or category_name).strip(),
                     kind=kind.value,
-                    category_id=categories_by_key[key].id,
+                    category_id=category.id,
                     from_account_id=from_account.id if from_account else None,
                     to_account_id=to_account.id if to_account else None,
                     amount=amount,

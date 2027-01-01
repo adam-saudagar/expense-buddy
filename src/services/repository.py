@@ -330,7 +330,7 @@ class ExpenseRepository:
         Input: the session username (the admin sees every account; any other viewer
         only accounts whose viewer column matches them, case-insensitively).
         Output: AccountView cards in insertion order, with balances derived from the
-        opening balance plus transaction totals and formatted for that perspective.
+        transaction totals and formatted for that perspective.
         """
         clean_user = (viewer or "").strip().lower()
         perspective = Perspective.of(clean_user)
@@ -343,16 +343,13 @@ class ExpenseRepository:
                 if perspective is not Perspective.ADMIN and account_viewer != clean_user:
                     continue
                 total_in, total_out = totals.get(account.id, (0.0, 0.0))
-                balance = derive_balance(
-                    float(account.opening_balance), total_in, total_out
-                )
+                balance = derive_balance(total_in, total_out)
                 views.append(
                     perspective.account_view(
                         account_id=account.id,
                         name=account.name,
                         currency=account.currency or "EUR",
                         kind=AccountKind(account.kind),
-                        opening=float(account.opening_balance),
                         total_in=total_in,
                         total_out=total_out,
                         description=account.description or "",
@@ -481,15 +478,14 @@ class ExpenseRepository:
         name: str,
         currency: str,
         kind: AccountKind,
-        opening_balance: float,
         description: str = "",
         viewer: Optional[str] = None,
     ) -> int:
         """
         Input: account fields (kind must be an AccountKind value; viewer is the assigned
         username or None).
-        Output: the new account id. Raises RepositoryError for a blank name/currency, an
-        unknown kind or a name already in use (case-insensitive).
+        Output: the new account id. Raises RepositoryError for a blank name, an unknown
+        kind or a name already in use (case-insensitive).
         """
         clean_name = (name or "").strip()
         if not clean_name:
@@ -512,7 +508,6 @@ class ExpenseRepository:
                 name=clean_name,
                 currency=clean_currency,
                 kind=account_kind.value,
-                opening_balance=_as_float(opening_balance, "Opening balance"),
                 description=(description or "").strip(),
                 viewer=clean_viewer,
             )
@@ -527,7 +522,6 @@ class ExpenseRepository:
         name: str,
         currency: str,
         kind: AccountKind,
-        opening_balance: float,
         description: str = "",
         viewer: Optional[str] = None,
     ) -> None:
@@ -560,7 +554,6 @@ class ExpenseRepository:
             row.name = clean_name
             row.currency = clean_currency
             row.kind = account_kind.value
-            row.opening_balance = _as_float(opening_balance, "Opening balance")
             row.description = (description or "").strip()
             row.viewer = clean_viewer
 

@@ -27,7 +27,6 @@ class AccountView:
     name: str
     currency: str
     kind: AccountKind
-    initial: float
     total_in: float
     total_out: float
     current_balance: float
@@ -41,11 +40,6 @@ class AccountView:
     def account_type(self) -> str:
         """Input: none. Output: the account kind as the string templates compare against."""
         return self.kind.value
-
-    @property
-    def opening(self) -> float:
-        """Input: none. Output: the opening balance (alias of initial, for history replay)."""
-        return self.initial
 
     @property
     def balance(self) -> float:
@@ -123,7 +117,6 @@ class Perspective(Enum):
         name: str,
         currency: str,
         kind: AccountKind,
-        opening: float,
         total_in: float,
         total_out: float,
         description: str,
@@ -132,8 +125,8 @@ class Perspective(Enum):
     ) -> AccountView:
         """
         Builds the card a surface draws for one account.
-        Input: the account's stored fields, its derived incoming/outgoing totals and
-        its balance (all computed by the repository/ledger before presentation).
+        Input: the account's stored fields, its derived incoming/outgoing totals and its
+        balance (all computed by the repository/ledger before presentation).
         Output: an AccountView with the status label and colour this viewer should see;
         receivables and payables read as amounts due for a viewer and as normal balances
         for the admin. No balances are calculated here.
@@ -163,7 +156,6 @@ class Perspective(Enum):
             name=name,
             currency=currency,
             kind=kind,
-            initial=opening,
             total_in=total_in,
             total_out=total_out,
             current_balance=current_balance,

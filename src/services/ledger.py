@@ -45,13 +45,13 @@ def account_effect(
     return 0.0
 
 
-def derive_balance(opening: float, total_in: float, total_out: float) -> float:
+def derive_balance(total_in: float, total_out: float) -> float:
     """
-    Input: an account's opening balance and its derived total incoming/outgoing amounts
-    (already expressed in the account's own currency).
-    Output: opening + total_in - total_out, rounded to cents.
+    Input: an account's derived total incoming and outgoing amounts in its own currency
+    (opening balances are themselves opening transfer rows in the ledger).
+    Output: total_in - total_out, rounded to cents.
     """
-    return round(float(opening) + float(total_in) - float(total_out), 2)
+    return round(float(total_in) - float(total_out), 2)
 
 
 def to_eur(amount: float, currency: str, rates: Dict[str, float]) -> float:

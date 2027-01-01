@@ -32,7 +32,8 @@ def test_budget_mid_month_with_a_budget(analytics_repo):
     """Reads the fixture through the repository and checks every budget KPI."""
     account_names = [a.name for a in analytics_repo.get_viewer_accounts("alice")]
     transactions = analytics_repo.get_viewer_transactions(account_names, is_admin=True)
-    assert len(transactions) == 5
+    # The five fixture rows plus one opening transfer row for the account's 1000.0.
+    assert len(transactions) == 6
     allowance = analytics_repo.get_budget("2026-11")
     assert allowance == 500.0
     month_spend = analytics_repo.get_month_expense_eur("2026-11")

@@ -1,15 +1,20 @@
+import math
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from rapidfuzz import fuzz
-from sqlalchemy import Engine, literal_column, select
+from sqlalchemy import Engine, func, literal_column, or_, select
 from sqlalchemy.orm import selectinload
 
 from src.core import config
+from src.core.utils import parse_date_input
 from src.models.account import AccountKind
+from src.models.analytics import BudgetStatus
 from src.models.perspective import AccountView, Perspective, TransactionView
 from src.models.transaction import TransactionKind
 from src.services.db import create_db_engine, session_scope
+from src.services.errors import ConflictError, NotFoundError, ValidationError
 from src.services.ledger import derive_balance, incoming_amount, outgoing_amount, to_eur
 from src.services.orm import (
     Account,
@@ -18,7 +23,9 @@ from src.services.orm import (
     Currency,
     DescriptionAlias,
     Transaction,
+    Viewer,
 )
+from src.services.passwords import hash_password, verify_password
 
 # A past description suggests a category once WRatio clears this score. Below it the
 # pairs are visibly unrelated ("uber" vs "supermarket" = 67.5, "cash" vs "car wash" = 77).
@@ -26,6 +33,46 @@ _DESCRIPTION_MATCH_THRESHOLD = 85
 
 # Three letters are not specific enough to separate "car" from "carpet" (WRatio 90).
 _MIN_SUGGESTION_LENGTH = 4
+
+
+def _as_transaction_kind(kind) -> TransactionKind:
+    """
+    Input: a TransactionKind member or its string value.
+    Output: the matching TransactionKind member; raises ValidationError when the
+    value is not one of expense/income/transfer.
+    """
+    try:
+        return TransactionKind(kind)
+    except ValueError:
+        raise ValidationError(f"Unknown transaction kind: {kind!r}")
+
+
+def _as_float(value, label: str) -> float:
+    """
+    Input: a raw numeric value and the user-facing field label it came from.
+    Output: the value as a finite float; raises ValidationError when it cannot be
+    parsed as a number or is NaN/infinite.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{label} must be a number")
+    if math.isnan(number) or math.isinf(number):
+        raise ValidationError(f"{label} must be a finite number")
+    return number
+
+
+def _validate_month(month: str) -> None:
+    """
+    Input: a candidate budget month string.
+    Output: none; raises RepositoryError unless month is a valid 'YYYY-MM' value.
+    """
+    try:
+        parsed = datetime.strptime(month, "%Y-%m")
+    except (TypeError, ValueError):
+        raise ValidationError("Month must be formatted as YYYY-MM")
+    if parsed.strftime("%Y-%m") != month:
+        raise ValidationError("Month must be formatted as YYYY-MM")
 
 
 class ExpenseRepository:
@@ -138,6 +185,27 @@ class ExpenseRepository:
             row = session.get(Budget, month)
             return float(row.allowance) if row is not None else None
 
+    def _month_expense_eur(self, session, month: str) -> float:
+        """
+        Input: an open SQLAlchemy session and a 'YYYY-MM' month string.
+        Output: the month's expense spend in EUR, summed from stored expense rows using
+        each row's source-account currency and the exchange rates.
+        """
+        rates = self._rates(session)
+        statement = (
+            select(Transaction)
+            .options(selectinload(Transaction.from_account))
+            .where(Transaction.kind == TransactionKind.EXPENSE.value)
+            .where(Transaction.date.startswith(month))
+        )
+        total = 0.0
+        for tx in session.scalars(statement):
+            currency = (
+                tx.from_account.currency if tx.from_account else "EUR"
+            ) or "EUR"
+            total += to_eur(tx.amount, currency, rates)
+        return round(total, 2)
+
     def get_month_expense_eur(self, month: str) -> float:
         """
         Input: a 'YYYY-MM' month string.
@@ -145,20 +213,39 @@ class ExpenseRepository:
         rows using each row's account currency and the exchange rates.
         """
         with session_scope(self.engine) as session:
-            rates = self._rates(session)
-            statement = (
-                select(Transaction)
-                .options(selectinload(Transaction.from_account))
-                .where(Transaction.kind == TransactionKind.EXPENSE.value)
-                .where(Transaction.date.startswith(month))
-            )
-            total = 0.0
-            for tx in session.scalars(statement):
-                currency = (
-                    tx.from_account.currency if tx.from_account else "EUR"
-                ) or "EUR"
-                total += to_eur(tx.amount, currency, rates)
-            return round(total, 2)
+            return self._month_expense_eur(session, month)
+
+    def set_budget(self, month: str, allowance: float) -> None:
+        """
+        Input: a 'YYYY-MM' month string and its overall allowance (>= 0).
+        Output: none; inserts or updates that month's budgets row.
+        """
+        _validate_month(month)
+        value = _as_float(allowance, "Budget allowance")
+        if value < 0:
+            raise ValidationError("Budget allowance cannot be negative")
+        with session_scope(self.engine) as session:
+            row = session.get(Budget, month)
+            if row is None:
+                session.add(Budget(month=month, allowance=value))
+            else:
+                row.allowance = value
+
+    def get_budget_status(self, month: str) -> BudgetStatus:
+        """
+        Input: a 'YYYY-MM' month string.
+        Output: BudgetStatus with the month's allowance (None when no budget row is
+        set), its expense spend in EUR and the left amount (None when no allowance).
+        """
+        _validate_month(month)
+        with session_scope(self.engine) as session:
+            row = session.get(Budget, month)
+            allowance = float(row.allowance) if row is not None else None
+            spent = self._month_expense_eur(session, month)
+        left = round(allowance - spent, 2) if allowance is not None else None
+        return BudgetStatus(
+            month=month, allowance=allowance, spent_eur=spent, left_eur=left
+        )
 
     def get_recent_accounts(
         self,
@@ -261,6 +348,7 @@ class ExpenseRepository:
                 )
                 views.append(
                     perspective.account_view(
+                        account_id=account.id,
                         name=account.name,
                         currency=account.currency or "EUR",
                         kind=AccountKind(account.kind),
@@ -273,6 +361,484 @@ class ExpenseRepository:
                     )
                 )
             return views
+
+    def _account_by_name(self, session, name: str) -> Account:
+        """
+        Input: an open SQLAlchemy session and an account name.
+        Output: the matching Account row (case-insensitive); raises RepositoryError when
+        no account matches.
+        """
+        account = session.scalar(
+            select(Account).where(func.lower(Account.name) == name.strip().lower())
+        )
+        if account is None:
+            raise ValidationError(f"Unknown account: {name!r}")
+        return account
+
+    def _category_by_name(
+        self, session, kind: TransactionKind, name: str
+    ) -> Category:
+        """
+        Input: an open SQLAlchemy session, a transaction kind and a category name.
+        Output: the matching Category row (case-insensitive within that kind); raises
+        RepositoryError when no category matches.
+        """
+        category = session.scalar(
+            select(Category).where(
+                Category.kind == kind.value,
+                func.lower(Category.name) == name.strip().lower(),
+            )
+        )
+        if category is None:
+            raise ValidationError(f"Unknown {kind.value} category: {name!r}")
+        return category
+
+    def _viewer_by_username(self, session, username: str) -> Viewer:
+        """
+        Input: an open SQLAlchemy session and a viewer username.
+        Output: the matching Viewer row (case-insensitive); raises RepositoryError when no
+        viewer matches.
+        """
+        viewer = session.scalar(
+            select(Viewer).where(
+                func.lower(Viewer.username) == username.strip().lower()
+            )
+        )
+        if viewer is None:
+            raise NotFoundError(f"Unknown viewer: {username!r}")
+        return viewer
+
+    def add_transaction(
+        self,
+        kind: TransactionKind,
+        date_str: str,
+        description: str,
+        category: str,
+        from_account: Optional[str],
+        to_account: Optional[str],
+        amount: float,
+        target_amount: Optional[float] = None,
+    ) -> int:
+        """
+        Input: transaction kind, date (human-friendly date string normalised to
+        YYYY-MM-DD), description, category, account names ('-' or None for an absent
+        side), amount and optional target amount (defaults to amount).
+        Output: the new transaction id. Raises RepositoryError for an invalid date, amount,
+        category, missing/forbidden account side, or unknown account/category.
+        """
+        kind = _as_transaction_kind(kind)
+        iso_date = parse_date_input(date_str)
+        if not iso_date:
+            raise ValidationError(f"Invalid date: {date_str!r}")
+        value = _as_float(amount, "Amount")
+        if value <= 0:
+            raise ValidationError("Amount must be greater than 0")
+        target = value if target_amount is None else _as_float(target_amount, "Target amount")
+        if target <= 0:
+            raise ValidationError("Target amount must be greater than 0")
+        category_name = (category or "").strip()
+        if not category_name:
+            raise ValidationError("Category is required")
+        clean_description = (description or "").strip() or category_name
+
+        from_name = (from_account or "").strip()
+        from_name = from_name if from_name not in ("", "-") else None
+        to_name = (to_account or "").strip()
+        to_name = to_name if to_name not in ("", "-") else None
+        if kind is TransactionKind.EXPENSE:
+            if from_name is None:
+                raise ValidationError("An expense needs a source account")
+            if to_name is not None:
+                raise ValidationError("An expense must not have a destination account")
+        elif kind is TransactionKind.INCOME:
+            if to_name is None:
+                raise ValidationError("An income needs a destination account")
+            if from_name is not None:
+                raise ValidationError("An income must not have a source account")
+        elif from_name is None or to_name is None:
+            raise ValidationError("A transfer needs both a source and a destination account")
+
+        with session_scope(self.engine) as session:
+            category_row = self._category_by_name(session, kind, category_name)
+            from_row = self._account_by_name(session, from_name) if from_name else None
+            to_row = self._account_by_name(session, to_name) if to_name else None
+            row = Transaction(
+                date=iso_date,
+                description=clean_description,
+                kind=kind.value,
+                category_id=category_row.id,
+                from_account_id=from_row.id if from_row else None,
+                to_account_id=to_row.id if to_row else None,
+                amount=value,
+                target_amount=target,
+            )
+            session.add(row)
+            session.flush()
+            return row.id
+
+    def add_account(
+        self,
+        name: str,
+        currency: str,
+        kind: AccountKind,
+        opening_balance: float,
+        description: str = "",
+        viewer: Optional[str] = None,
+    ) -> int:
+        """
+        Input: account fields (kind must be an AccountKind value; viewer is the assigned
+        username or None).
+        Output: the new account id. Raises RepositoryError for a blank name/currency, an
+        unknown kind or a name already in use (case-insensitive).
+        """
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("Account name is required")
+        try:
+            account_kind = AccountKind(kind)
+        except ValueError:
+            raise ValidationError(f"Unknown account kind: {kind!r}")
+        clean_currency = (currency or "EUR").strip().upper() or "EUR"
+        clean_viewer = (viewer or "").strip().lower() or None
+        with session_scope(self.engine) as session:
+            existing = session.scalar(
+                select(Account.id).where(
+                    func.lower(Account.name) == clean_name.lower()
+                )
+            )
+            if existing is not None:
+                raise ConflictError(f"Account {clean_name!r} already exists")
+            row = Account(
+                name=clean_name,
+                currency=clean_currency,
+                kind=account_kind.value,
+                opening_balance=_as_float(opening_balance, "Opening balance"),
+                description=(description or "").strip(),
+                viewer=clean_viewer,
+            )
+            session.add(row)
+            session.flush()
+            return row.id
+
+    def update_account(
+        self,
+        account_id: int,
+        *,
+        name: str,
+        currency: str,
+        kind: AccountKind,
+        opening_balance: float,
+        description: str = "",
+        viewer: Optional[str] = None,
+    ) -> None:
+        """
+        Input: the account id plus the replacement fields.
+        Output: none; updates the row in place so existing transactions keep pointing
+        at it. Raises RepositoryError for an unknown id, invalid fields or a duplicate name.
+        """
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("Account name is required")
+        try:
+            account_kind = AccountKind(kind)
+        except ValueError:
+            raise ValidationError(f"Unknown account kind: {kind!r}")
+        clean_currency = (currency or "EUR").strip().upper() or "EUR"
+        clean_viewer = (viewer or "").strip().lower() or None
+        with session_scope(self.engine) as session:
+            row = session.get(Account, account_id)
+            if row is None:
+                raise NotFoundError(f"Unknown account id: {account_id}")
+            duplicate = session.scalar(
+                select(Account.id).where(
+                    func.lower(Account.name) == clean_name.lower(),
+                    Account.id != account_id,
+                )
+            )
+            if duplicate is not None:
+                raise ConflictError(f"Account {clean_name!r} already exists")
+            row.name = clean_name
+            row.currency = clean_currency
+            row.kind = account_kind.value
+            row.opening_balance = _as_float(opening_balance, "Opening balance")
+            row.description = (description or "").strip()
+            row.viewer = clean_viewer
+
+    def delete_account(self, account_id: int) -> None:
+        """
+        Input: account id.
+        Output: none; deletes an unused account. Raises RepositoryError when the account is
+        unknown or still referenced by a transaction.
+        """
+        with session_scope(self.engine) as session:
+            row = session.get(Account, account_id)
+            if row is None:
+                raise NotFoundError(f"Unknown account id: {account_id}")
+            used = session.scalar(
+                select(Transaction.id)
+                .where(
+                    or_(
+                        Transaction.from_account_id == account_id,
+                        Transaction.to_account_id == account_id,
+                    )
+                )
+                .limit(1)
+            )
+            if used is not None:
+                raise ConflictError(
+                    "Account is used by transactions and cannot be deleted"
+                )
+            session.delete(row)
+
+    def list_categories(self, kind: TransactionKind) -> List[Tuple[int, str]]:
+        """
+        Input: transaction kind.
+        Output: (category id, name) pairs for that kind ordered by id.
+        """
+        kind = _as_transaction_kind(kind)
+        with session_scope(self.engine) as session:
+            rows = session.execute(
+                select(Category.id, Category.name)
+                .where(Category.kind == kind.value)
+                .order_by(Category.id)
+            ).all()
+            return [(int(category_id), str(name)) for category_id, name in rows]
+
+    def add_category(self, kind: TransactionKind, name: str) -> int:
+        """
+        Input: transaction kind and category name.
+        Output: the new category id. Raises RepositoryError for a blank or duplicate name
+        (same kind, case-insensitive).
+        """
+        kind = _as_transaction_kind(kind)
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("Category name is required")
+        with session_scope(self.engine) as session:
+            existing = session.scalar(
+                select(Category.id).where(
+                    Category.kind == kind.value,
+                    func.lower(Category.name) == clean_name.lower(),
+                )
+            )
+            if existing is not None:
+                raise ConflictError(
+                    f"{kind.value.capitalize()} category {clean_name!r} already exists"
+                )
+            row = Category(kind=kind.value, name=clean_name)
+            session.add(row)
+            session.flush()
+            return row.id
+
+    def rename_category(self, category_id: int, name: str) -> None:
+        """
+        Input: category id and its new name.
+        Output: none; updates the row in place. Raises RepositoryError for an unknown id, a
+        blank name or a duplicate within the same kind.
+        """
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValidationError("Category name is required")
+        with session_scope(self.engine) as session:
+            row = session.get(Category, category_id)
+            if row is None:
+                raise NotFoundError(f"Unknown category id: {category_id}")
+            duplicate = session.scalar(
+                select(Category.id).where(
+                    Category.kind == row.kind,
+                    func.lower(Category.name) == clean_name.lower(),
+                    Category.id != category_id,
+                )
+            )
+            if duplicate is not None:
+                raise ConflictError(f"Category {clean_name!r} already exists")
+            row.name = clean_name
+
+    def delete_category(self, category_id: int) -> None:
+        """
+        Input: category id.
+        Output: none; deletes an unused category. Raises RepositoryError when the category
+        is unknown or still referenced by a transaction.
+        """
+        with session_scope(self.engine) as session:
+            row = session.get(Category, category_id)
+            if row is None:
+                raise NotFoundError(f"Unknown category id: {category_id}")
+            used = session.scalar(
+                select(Transaction.id)
+                .where(Transaction.category_id == category_id)
+                .limit(1)
+            )
+            if used is not None:
+                raise ConflictError(
+                    "Category is used by transactions and cannot be deleted"
+                )
+            session.delete(row)
+
+    def list_currencies(self) -> List[Tuple[str, float]]:
+        """
+        Input: none.
+        Output: (code, rate_to_eur) pairs ordered by code.
+        """
+        with session_scope(self.engine) as session:
+            rows = session.execute(
+                select(Currency.code, Currency.rate_to_eur).order_by(Currency.code)
+            ).all()
+            return [(str(code), float(rate)) for code, rate in rows]
+
+    def set_currency_rate(self, code: str, rate_to_eur: float) -> None:
+        """
+        Input: currency code and its rate to EUR (greater than 0).
+        Output: none; inserts or updates the currencies row. Raises RepositoryError for an
+        empty code, non-positive rate, or a non-1.0 rate for the EUR base.
+        """
+        clean_code = (code or "").strip().upper()
+        if not clean_code:
+            raise ValidationError("Currency code is required")
+        rate = _as_float(rate_to_eur, "Exchange rate")
+        if rate <= 0:
+            raise ValidationError("Exchange rate must be greater than 0")
+        if clean_code == "EUR" and rate != 1.0:
+            raise ConflictError("Base currency EUR must have rate 1.0")
+        with session_scope(self.engine) as session:
+            row = session.get(Currency, clean_code)
+            if row is None:
+                session.add(Currency(code=clean_code, rate_to_eur=rate))
+            else:
+                row.rate_to_eur = rate
+
+    def delete_currency(self, code: str) -> None:
+        """
+        Input: currency code.
+        Output: none; deletes an unused currency. Raises RepositoryError for the EUR base,
+        an unknown code, or a currency still used by an account.
+        """
+        clean_code = (code or "").strip().upper()
+        if clean_code == "EUR":
+            raise ConflictError("Base currency EUR cannot be deleted")
+        with session_scope(self.engine) as session:
+            row = session.get(Currency, clean_code)
+            if row is None:
+                raise NotFoundError(f"Unknown currency: {clean_code!r}")
+            used = session.scalar(
+                select(Account.id)
+                .where(func.upper(Account.currency) == clean_code)
+                .limit(1)
+            )
+            if used is not None:
+                raise ConflictError("Currency is still used by an account")
+            session.delete(row)
+
+    def list_viewers(self) -> List[str]:
+        """
+        Input: none.
+        Output: viewer usernames in insertion order.
+        """
+        with session_scope(self.engine) as session:
+            return list(session.scalars(select(Viewer.username).order_by(Viewer.id)))
+
+    def add_viewer(self, username: str, password: str) -> int:
+        """
+        Input: a viewer username and plaintext password.
+        Output: the new viewer id, storing only the password hash. Raises RepositoryError
+        for a blank username/password or an existing username (case-insensitive).
+        """
+        clean_username = (username or "").strip()
+        if not clean_username:
+            raise ValidationError("Username cannot be empty")
+        if not password:
+            raise ValidationError("Password cannot be empty")
+        with session_scope(self.engine) as session:
+            existing = session.scalar(
+                select(Viewer.id).where(
+                    func.lower(Viewer.username) == clean_username.lower()
+                )
+            )
+            if existing is not None:
+                raise ConflictError(f"Viewer {clean_username!r} already exists")
+            row = Viewer(
+                username=clean_username, password_hash=hash_password(password)
+            )
+            session.add(row)
+            session.flush()
+            return row.id
+
+    def set_viewer_password(self, username: str, password: str) -> None:
+        """
+        Input: an existing viewer username and a new plaintext password.
+        Output: none; stores the new password hash. Raises RepositoryError when the viewer
+        is unknown or the password is empty.
+        """
+        if not password:
+            raise ValidationError("Password cannot be empty")
+        with session_scope(self.engine) as session:
+            row = self._viewer_by_username(session, username)
+            row.password_hash = hash_password(password)
+
+    def delete_viewer(self, username: str) -> None:
+        """
+        Input: viewer username.
+        Output: none; deletes the viewer and clears it from accounts. Raises RepositoryError
+        for the protected admin viewer or an unknown username.
+        """
+        clean_username = (username or "").strip().lower()
+        if clean_username == "admin":
+            raise ConflictError("The admin viewer cannot be deleted")
+        with session_scope(self.engine) as session:
+            row = self._viewer_by_username(session, username)
+            for account in session.scalars(select(Account)).all():
+                if (account.viewer or "").strip().lower() == clean_username:
+                    account.viewer = None
+            session.delete(row)
+
+    def authenticate_viewer(
+        self, username: str, password: str
+    ) -> Optional[str]:
+        """
+        Input: a username and plaintext password from the web login form.
+        Output: the stored username when the password verifies, otherwise None.
+        """
+        clean_user = (username or "").strip().lower()
+        if not clean_user or not password:
+            return None
+        with session_scope(self.engine) as session:
+            viewer = session.scalar(
+                select(Viewer).where(func.lower(Viewer.username) == clean_user)
+            )
+            if viewer is None or not verify_password(password, viewer.password_hash):
+                return None
+            return viewer.username
+
+    def set_alias(self, description: str, group_name: str) -> None:
+        """
+        Input: a description variant and its drill-down group label.
+        Output: none; inserts or updates the alias row.
+        """
+        clean_description = (description or "").strip()
+        clean_group = (group_name or "").strip()
+        if not clean_description or not clean_group:
+            raise ValidationError("Description and group are required")
+        with session_scope(self.engine) as session:
+            row = session.get(DescriptionAlias, clean_description)
+            if row is None:
+                session.add(
+                    DescriptionAlias(
+                        description=clean_description, group_name=clean_group
+                    )
+                )
+            else:
+                row.group_name = clean_group
+
+    def delete_alias(self, description: str) -> None:
+        """
+        Input: a description variant.
+        Output: none; removes the alias row when present.
+        """
+        clean_description = (description or "").strip()
+        with session_scope(self.engine) as session:
+            row = session.get(DescriptionAlias, clean_description)
+            if row is not None:
+                session.delete(row)
 
     def get_viewer_transactions(
         self,

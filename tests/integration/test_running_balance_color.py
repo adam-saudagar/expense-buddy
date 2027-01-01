@@ -49,6 +49,7 @@ def _account_view_for(account, perspective: Perspective, balance=None):
     Output: AccountView decorated with that perspective's colour and status label.
     """
     return perspective.account_view(
+        account_id=account.id,
         name=account.name,
         currency=account.currency,
         kind=account.kind,

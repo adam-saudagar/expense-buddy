@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 from src.models.perspective import TransactionView
 
@@ -27,6 +27,21 @@ class BudgetOverview:
     status: str
     status_label: str
     status_color: str
+
+
+@dataclass(frozen=True)
+class BudgetStatus:
+    """
+    One month's budget figures for the /budget command.
+    Input: built by ExpenseRepository.get_budget_status.
+    Output: the month, its allowance (None when no budget row is set), the month's
+    expense spend in EUR and the resulting left amount (None when no allowance is set).
+    """
+
+    month: str
+    allowance: Optional[float]
+    spent_eur: float
+    left_eur: Optional[float]
 
 
 @dataclass(frozen=True)

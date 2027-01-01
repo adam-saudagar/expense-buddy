@@ -23,6 +23,7 @@ class AccountView:
     and colour derived from the perspective rules.
     """
 
+    id: int
     name: str
     currency: str
     kind: AccountKind
@@ -118,6 +119,7 @@ class Perspective(Enum):
     def account_view(
         self,
         *,
+        account_id: int,
         name: str,
         currency: str,
         kind: AccountKind,
@@ -157,6 +159,7 @@ class Perspective(Enum):
                 status_label = "Credit / Overpaid" if amount_due else "Overdrawn"
 
         return AccountView(
+            id=account_id,
             name=name,
             currency=currency,
             kind=kind,

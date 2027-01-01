@@ -3,35 +3,37 @@ name: expense-buddy
 description: >-
   Use this skill whenever working on Expense Buddy, including developing, debugging,
   testing, running, or deploying the Discord bot, the FastAPI HTMX web viewer portal,
-  or the Microsoft 365 Excel Graph API sync services.
+  or its SQLite repository and ledger services.
 ---
 
 # Expense Buddy Runbook
 
-Personal finance system with three surfaces:
+Personal finance system backed by a local SQLite ledger shared by:
 
-1. **Discord bot** (`discord.py`): `/expense`, `/income`, `/transfer`, `/setup`, `/sync`, `/setting timezone` — slash commands with dropdowns and modals.
-2. **Web portal** (`FastAPI` + `Jinja2` + `HTMX`): perspective-aware dashboard with account scoping, analytics, and debounced live search.
-3. **Excel sync** (`Microsoft Graph` + `MSAL`): reads and writes transactions chronologically into OneDrive workbooks.
+1. **Discord bot** (`discord.py`): `/expense`, `/income`, `/transfer`, `/budget`, `/setting timezone` — slash commands with dropdowns and modals.
+2. **Web portal** (`FastAPI` + `Jinja2` + `HTMX`): perspective-aware dashboard, analytics and admin master-data UI at `/admin`.
 
-Repo rules (src/ layout, absolute imports, a GitHub issue before implementation, root cause before fix, no unsolicited tests, `asyncio.to_thread` for Excel/Graph, modular routes, privacy fixtures) live in `AGENTS.md`, which is always loaded. This runbook covers only what `AGENTS.md` does not.
+Repo rules (src/ layout, absolute imports, a GitHub issue before implementation, root cause before fix, no unsolicited tests, modular routes, privacy fixtures) live in `AGENTS.md`, which is always loaded. This runbook covers only what `AGENTS.md` does not.
 
 ---
 
 ## 📁 Layout
 
 ```text
-src/core/          config.py · formatting.py · utils.py
-src/services/      msal_auth.py · graph_client.py · excel_service.py
-src/bot/           main.py · cogs/{setup,transactions,sync,settings}.py
+src/core/          config.py · formatting.py · money.py · utils.py
+src/services/      db.py · orm.py · repository.py · ledger.py · passwords.py · errors.py
+src/models/        account.py · transaction.py · perspective.py · analytics.py
+src/bot/           main.py · cogs/{transactions,budget,settings}.py
                    ui/{expense,income,transfer}_view.py
 src/web/           app.py · deps.py · helpers.py · history.py · templates.py · analytics_service.py
-                   routes/{auth,dashboard,analytics}.py
-                   templates/{base,dashboard,analytics,login}.html · templates/partials/
-data/              .msal_token_cache.bin · settings.json · bot.log   (git-ignored)
+                   routes/{auth,dashboard,analytics,admin}.py
+                   templates/{base,dashboard,analytics,admin,login}.html · templates/partials/
+src/main.py        combined Discord bot + uvicorn entrypoint
+alembic/           env.py · versions/   (schema migrations)
+data/              expense.db · settings.json · bot.log   (git-ignored)
 ```
 
-**Facade rule:** `excel_service.ExcelService` is the only module allowed to import `graph_client`. Cogs, views, routes and templates go through it.
+**Boundaries:** `ExpenseRepository` is the only facade web/bot use; SQLAlchemy lives in `src/services/{db,orm,repository}.py`; ledger math lives in `src/services/ledger.py`.
 
 ---
 
@@ -41,72 +43,64 @@ data/              .msal_token_cache.bin · settings.json · bot.log   (git-igno
 # Dependencies
 .venv/bin/pip install -r requirements.txt
 
-# Discord bot (logs to data/bot.log and stdout)
+# Apply schema migrations (DB_PATH defaults to data/expense.db)
+.venv/bin/alembic upgrade head
+
+# Combined bot + web portal (single process, Docker entrypoint)
+.venv/bin/python3 -m src.main
+
+# Standalone surfaces for dev
+uvicorn src.web.app:app --host 0.0.0.0 --port 8000 --reload
 .venv/bin/python3 -m src.bot.main
 
-# Web portal → http://localhost:8000
-uvicorn src.web.app:app --host 0.0.0.0 --port 8000 --reload
-
-# Docker
+# Docker (one service)
 docker compose up --detach --build
-docker compose ps
 docker compose logs -f
+
+# Tests
+.venv/bin/python3 -m pytest tests/ -q
 ```
 
 ---
 
 ## 🔑 Invariants
 
-### 1. Excel workbook tables
+### 1. SQLite schema & migrations
 
-The OneDrive sheet requires these tables:
+- Tables: `accounts`, `categories`, `transactions`, `budgets`, `currencies`, `viewers`, `description_aliases`, tracked by Alembic (`alembic_version`).
+- `accounts` holds only `id`, `name` (unique), `currency`, `kind` (`current|receivable|payable|saving`), `description`, `viewer` — **no opening_balance column**. Non-zero openings are `transfer` rows (`category=Initial`, positive credits the account, negative debits it, dated at the earliest transaction date).
+- `transactions`: `id`, ISO `date`, `description`, `kind` (`expense|income|transfer`), `category_id`, nullable `from_account_id`/`to_account_id`, `amount > 0`, nullable `target_amount`. Expense rows keep only the source side, income rows only the destination, transfer rows both. **`target_amount` is set only on cross-currency transfers** (NULL for expenses, incomes and same-currency transfers); `ExpenseRepository.add_transaction` enforces this and requires a target when the two account currencies differ.
+- `budgets(month PK 'YYYY-MM', allowance >= 0)`; `currencies(code PK, rate_to_eur > 0)` with EUR base = 1.0; `viewers(username unique, password_hash)` PBKDF2; `description_aliases(description PK, group_name)` (first row for a repeated description wins, matching ignores case/punctuation/trailing digits; aliased groups never fuzzy-merge).
+- Schema changes: edit `src/services/orm.py`, generate `alembic revision --autogenerate`, keep the generated migration in its own commit.
 
-- `ExpenseCategory`, `IncomeCategory`, `TransferCategory` — single-column category lists.
-- `Accounts`: `[Account Name, Currency, Initial, Total In, Total Out, Current Balance, Description, Viewer]`
-- `Transactions`: `[Date, Description, Type, Category, From Account, To Account, Amount, Target Amount, ...]`
-- `Viewers`: `[Username, Password]` for portal auth.
-- `DescriptionAliases` (optional): `[Description, Group]` — folds description variants into one row in the category drill-down, so `McD` can show under `McDonald's`. Matching ignores case, punctuation and trailing digits; the first row wins for a repeated `Description`, and an aliased group never fuzzy-merges with anything else. A workbook without this table is fine — the drill-down falls back to grouping by description similarity (`group_by_description`).
-- `CurrentTable`, `RecievableTable`, `PayableTable`, `SavingTable` — account classifications.
+### 2. Ledger rules
 
-**Every column position lives in `src/models/columns.py`** (`ACCOUNTS`, `TRANSACTIONS`, ...). Graph returns a table row as a plain list, so every read is positional: declare a new table's map there and nowhere else, and read it with `cell(row, MAP["key"])`. That is what keeps a column inserted in Excel from silently shifting a balance into the wrong field (see #8) — if the workbook's order changes, that module is the single place to correct it.
-
-> **`RecievableTable` is spelled that way in the workbook — do not correct it.** See the comment in `get_account_types()`.
-
-### 2. Date serialization & chronological placement
-
-- Excel stores dates as serial numbers (days since 1899-12-30). Use `parse_serial_date` / `excel_serial_to_date` in `src.core.utils`.
-- Older-dated transactions are inserted at their exact chronological row index rather than appended, so calculated columns stay correct. That logic lives in `src/services/excel_service.py` — any new write path must go through it, or balance columns drift.
+- `src/services/ledger.py` is the single accounting rule: receiving side credits `target_amount` when present and positive, otherwise `amount`; sending side debits `amount`; `account_effect` covers self-transfers; `derive_balance(total_in, total_out) = total_in - total_out`; `to_eur(amount, currency, rates)` divides by rate (fallback 1.0).
+- Balances, total in/out, EUR conversions, budget spend and net worth are **derived**, never stored columns. `ExpenseRepository` computes view objects inside the SQLAlchemy session; templates/bot never see ORM rows.
+- **Budgets reset monthly**: `budget_left = allowance − that month's expense spend in EUR`. Unused allowance does not roll over. `/budget amount [YYYY-MM]` sets it; `/budget` without amount shows status.
+- Foreign keys are ON; SQLite runs in WAL mode with `busy_timeout=5000`. Writes are real immediately — there is no cache to invalidate.
 
 ### 3. Discord UI limits
 
 - **Empty select guard:** a `discord.ui.Select` must have 1–25 options. Never instantiate one with an empty list (HTTP 400).
   - `rest_accounts` empty (all recent) → render only `account_select`.
-  - `recent_accounts` empty (new sheet) → single dropdown if `len(accounts) <= 25`, otherwise split evenly.
+  - `recent_accounts` empty (new database) → single dropdown if `len(accounts) <= 25`, otherwise split evenly.
 - **5 action rows max** per message. Dropdowns and buttons are sequenced and rebuilt via `rebuild_items()`; chosen dropdowns collapse to conserve rows.
 - **Cross-currency transfers:** when source and destination currencies differ, require an explicit target amount via `TargetAmountModal`.
+- No `/setup` or `/sync` commands.
 
 ### 4. Web portal perspective rules
 
-- **Non-admin viewer:**
-  - Sees only accounts assigned to them in `Accounts.Viewer`.
-  - **Receivable (IOU):** positive balance = they owe money → **Amount Due**, red.
-  - **Payable:** treated like a receivable here — positive = **Amount Due** (red), negative = **Credit / Overpaid** (green). Only analytics differs: payables are liabilities, receivables assets.
-  - Negative values are flipped to positive with a status pill.
-- **Admin:** sees the whole workbook. Payables use normal semantics (positive **Available**, negative **Overdrawn**); analytics counts Current/Receivable/Saving as assets and Payable as a liability.
+- **Non-admin viewer:** sees only accounts assigned to them in `accounts.viewer`; receivable (IOU) positive balance = **Amount Due** red; payable treated like receivable here (positive **Amount Due** red, negative **Credit / Overpaid** green); only analytics differs (payables liabilities, receivables assets); negative values flipped positive with pill.
+- **Admin:** sees all accounts; payables normal semantics (positive **Available**, negative **Overdrawn**); analytics counts Current/Receivable/Saving as assets and Payable as a liability; admin-only `/admin` master data UI; viewer gets redirected away.
+- Login compares PBKDF2 hashes via `repository.authenticate_viewer`.
+- Write routes catch `RepositoryError` (`ValidationError`/`NotFoundError`/`ConflictError`) and redirect with flash messages; unexpected exceptions remain 500s.
 
-### 5. Caching & invalidation
-
-`get_table_rows()` caches rows per table with a **30-second TTL** (`_table_rows_cache`). Everything else is cached until told otherwise:
-
-- Writing a transaction (`add_expense_transaction`, `add_income_transaction`, …) must `self._table_rows_cache.pop(<table>, None)`.
-- `/sync` → `refresh_cache()` clears `_table_rows_cache` and force-refreshes categories, income/transfer categories, accounts, currencies and exchange rates.
-- **Gap:** `refresh_cache()` leaves `_account_types_cache` and `_columns_cache` stale — after editing classification tables or columns, restart instead of `/sync` (documented in its docstring).
-
-### 6. Timezone
+### 5. Timezone
 
 Bot dates come from `get_current_date()` / `get_current_datetime()` in `src.core.utils`, resolved against the timezone persisted in `data/settings.json`. Users change it only via `/setting timezone`.
 
-### 7. Analytics date range
+### 6. Analytics date range
 
 The spend chart (donut + category list) is filtered by **one** range at a time, held in the page's JS state (`currentSelectedRange`, `currentStartDate`, `currentEndDate`) and in the URL when it comes from a reload:
 

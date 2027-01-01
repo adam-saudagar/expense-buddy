@@ -1,314 +1,139 @@
 # Expense Buddy 🤖💸
 
-An interactive Discord bot built with Python that logs personal expenses directly into an **Office 365 Excel workbook** hosted on OneDrive via Microsoft Graph API.
-
----
+A personal finance tracker backed by a local SQLite ledger, with a Discord bot and a FastAPI + HTMX web portal.
 
 ## ✨ Features
 
-- **Comprehensive Transaction Logging**:
-  - **Expense**: `/expense amount:<amount> description:<description> [date:<date>]`
-  - **Income**: `/income amount:<amount> description:<description> [date:<date>]`
-  - **Transfer**: `/transfer amount:<amount> description:<description> [date:<date>] [target_amount:<target_amount>]`
-- **Custom / Past Date Support**: Log transactions from previous dates with the optional `date` parameter (e.g. `2026-10-18`, `yesterday`), or click the interactive **📅 Date** button in Discord to open a date picker modal.
-- **Chronological Table Placement**: When logging an older date, the bot finds the exact chronological index and inserts the row in place, keeping Excel's relative row formulas (`Daily Expense`, `Monthly Expense`, `Budget Left`) perfectly accurate.
-- **Interactive UI**: Rich Discord embeds with interactive dropdown menus (`discord.ui.Select`) to pick categories and source/destination accounts.
-- **Smart Row & Discord Limit Management**: Dynamically splits dropdowns when accounts exceed 25 items and sequences selection steps so component rows never exceed Discord's 5-row maximum limit.
-- **Dynamic Excel Sync**: Queries `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` tables dynamically from Office 365.
-- **Excel Formula Compatibility**: Automatically inserts rows into the `Transactions` table and ensures Excel's calculated/formula columns auto-propagate.
-- **On-Demand Cache Refresh**: Run `/sync` in Discord to instantly refresh all categories and accounts whenever you make changes to your Excel sheet.
-- **Persistent Microsoft Authentication**: Uses MSAL (Microsoft Authentication Library) with Device Code Flow and local token caching—log in once, and it stays authenticated.
-
----
+- **Discord bot**: `/expense`, `/income`, `/transfer`, `/budget`, `/setting timezone` with dropdowns, account pickers and confirmation views.
+- **Web portal**: session login, per-viewer account scoping, searchable transaction history, financial analytics (budget card, category breakdown, monthly cash flow, net worth, drill-downs) and an **admin master-data UI** at `/admin`.
+- **SQLite source of truth**: balances, budgets and EUR conversions are derived in Python from the ledger (`src/services/ledger.py`); no spreadsheet formula columns, no Graph/OneDrive calls.
+- **Combined process**: one entrypoint (`python -m src.main`) runs the Discord bot and the web portal together; one Docker service.
+- **Monthly budgets**: budgets live in the `budgets` table and reset each month (no carry-over).
 
 ## 📁 Project Structure
 
 ```text
-expense-buddy/
-├── .env.example              # Environment variables template
-├── .env                      # Your local secret credentials (git-ignored)
-├── Dockerfile                # Multi-service container image definition
-├── docker-compose.yml        # Orchestration for bot and web services
-├── pyproject.toml            # Python packaging and project metadata
-├── requirements.txt          # Python dependencies
-├── data/                     # Persistent local volume (logs, MSAL token cache)
-├── src/                      # Source code package
-│   ├── core/                 # Shared core configurations, formatting, & utilities
-│   │   ├── config.py         # Environment configuration loader
-│   │   ├── formatting.py     # Unified currency and number formatting
-│   │   └── utils.py          # Date parsing, Excel date serialization & path cleaning
-│   ├── services/             # External integration services
-│   │   ├── msal_auth.py      # Microsoft MSAL authentication & token caching
-│   │   ├── graph_client.py   # Microsoft Graph API REST wrapper
-│   │   └── excel_service.py  # High-level Excel workbook & transaction service facade
-│   ├── bot/                  # Discord Bot application
-│   │   ├── main.py           # Bot entry point and Discord client lifecycle
-│   │   ├── cogs/             # Modular Discord slash command groups (Cogs)
-│   │   │   ├── setup.py      # /setup command
-│   │   │   ├── transactions.py # /expense, /income, /transfer commands
-│   │   │   └── sync.py       # /sync cache refresh command
-│   │   └── ui/               # Discord interactive views, dropdowns, and modals
-│   │       ├── expense_view.py
-│   │       ├── income_view.py
-│   │       └── transfer_view.py
-    └── web/                  # FastAPI & HTMX Web Viewer Portal
-        ├── app.py            # FastAPI application factory & router inclusion
-        ├── deps.py           # Shared service dependencies
-        ├── helpers.py        # Currency totals & transaction filtering logic
-        ├── templates.py      # Jinja2 template setup & custom filters
-        ├── routes/           # Modular route handlers
-        │   ├── auth.py       # Login & logout endpoints
-        │   └── dashboard.py  # Dashboard view & HTMX partial endpoints
-        └── templates/        # Jinja2 HTML templates & partials
+src/core/          config.py · formatting.py · money.py · utils.py
+src/services/      db.py · orm.py · repository.py · ledger.py · passwords.py · errors.py
+src/models/        account.py · transaction.py · perspective.py · analytics.py
+src/bot/           main.py · cogs/{transactions,budget,settings}.py · ui/
+src/web/           app.py · deps.py · helpers.py · history.py · analytics_service.py
+                   routes/{auth,dashboard,analytics,admin}.py · templates/
+src/main.py        combined bot + web portal entrypoint
+alembic/           schema migrations
+data/              expense.db · settings.json · bot.log   (git-ignored)
 ```
-
----
-
-## 📊 Excel Workbook Structure
-
-The bot is designed to work with an Excel workbook (`.xlsx`) on OneDrive containing the following Excel Tables:
-
-| Table Name | Description |
-|---|---|
-| `ExpenseCategory` | List of expense categories (e.g. *Food, Transport, Utilities, etc.*) |
-| `IncomeCategory` | List of income categories (e.g. *Salary, Return, Cashback, etc.*) |
-| `TransferCategory` | List of transfer categories (e.g. *Self Transfer, Bill paid, Loan, etc.*) |
-| `Accounts` | List of accounts/payment methods (e.g. *Checking, Credit Card, Cash, etc.*) |
-| `Transactions` | Table where all transactions are recorded: <br>`[Date, Description, Type, Category, From Account, To Account, Amount, Target Amount, ...]` |
-
-*(Calculated columns from column 9 onwards are automatically calculated by Excel).*
-
----
 
 ## 🚀 Setup & Installation
 
 ### 1. Prerequisites
-- Python 3.10 or higher (Python 3.14 compatible).
-- A Discord Bot Token (from [Discord Developer Portal](https://discord.com/developers/applications)).
-- A Microsoft account with OneDrive / Office 365.
+
+- Python 3.10+ (the included Docker image uses 3.12)
+- A Discord bot token
 
 ### 2. Clone and Setup Virtual Environment
 
 ```bash
-git clone <your-repo-url>
+git clone <repo-url>
 cd expense-buddy
-
-# Create virtual environment
 python3 -m venv .venv
-
-# Activate virtual environment
-source .venv/bin/activate   # On Windows: .venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
+source .venv/bin/activate
+.venv/bin/pip install -r requirements.txt
 ```
 
----
+### 3. Configure Environment Variables
 
-### 3. Microsoft 365 / Azure AD App Registration
-
-To allow the bot to read and write to your OneDrive workbook:
-
-1. Go to **[Microsoft Entra Admin Center](https://entra.microsoft.com/)** or **[Azure Portal](https://portal.azure.com/)**.
-2. Navigate to **Identity** -> **Applications** -> **App registrations** -> **New registration**:
-   - **Name**: `ExpenseBuddy`
-   - **Supported account types**: Select *Accounts in any organizational directory and personal Microsoft accounts* (or your specific tenant).
-   - **Redirect URI**: Select **Mobile and desktop applications** and enter:
-     `https://login.microsoftonline.com/common/oauth2/nativeclient`
-   - Click **Register**.
-3. Under **Authentication** (left sidebar):
-   - Scroll to **Advanced settings** -> **Allow public client flows** -> Toggle to **Yes**.
-   - Click **Save**.
-4. Under **API Permissions** (left sidebar):
-   - Click **Add a permission** -> **Microsoft Graph** -> **Delegated permissions**.
-   - Select `Files.ReadWrite` and `User.Read`.
-   - Click **Add permissions**.
-5. Under **Overview** (left sidebar):
-   - Copy the **Application (client) ID**.
-
----
-
-### 4. Configure Environment Variables
-
-Copy `.env.example` to `.env`:
+Create `.env` (see `.env.example`):
 
 ```bash
-cp .env.example .env
-```
+# SQLite database file (defaults to DATA_DIR/expense.db)
+# DB_PATH=data/expense.db
 
-Edit `.env` with your values:
-
-```ini
-# Discord Configuration
+# Discord
 DISCORD_BOT_TOKEN=your_discord_bot_token_here
 
-# Microsoft 365 / Azure App Registration
-MS_CLIENT_ID=your_azure_client_id_here
-MS_TENANT_ID=common
-
-# Excel File Path (relative to your OneDrive root)
-EXCEL_FILE_PATH=test/test.xlsx
+# Web portal
+WEB_HOST=0.0.0.0
+WEB_PORT=8000
+SESSION_SECRET=change-this-to-a-long-random-string
 ```
 
----
+### 4. Prepare the Database
 
-### 5. Authenticate & Verify Excel Connection
-
-Authentication happens from inside Discord, so start the bot first (step 6), then run `/setup`:
-
-- `/setup` opens a one-time Microsoft login link (`https://microsoft.com/devicelogin`) with a code.
-- Approve the access in your browser. The token is cached to `data/.msal_token_cache.bin`, so this is a one-time step.
-- Verify the workbook by running `/sync` and opening an `/expense` dropdown — if the categories and accounts populate, `ExpenseCategory`, `Accounts`, and `Transactions` are all readable.
-
----
-
-### 6. Run the Discord Bot
+Apply the Alembic migrations:
 
 ```bash
-.venv/bin/python -m src.bot.main
+DB_PATH=data/expense.db .venv/bin/alembic upgrade head
 ```
 
-To run in the background on a server/Linux machine:
+Seed viewers, accounts, categories, currencies and transactions from the admin UI or a SQLite backup.
+
+## ▶️ Running
+
+### Combined bot + portal (recommended)
 
 ```bash
-nohup .venv/bin/python -m src.bot.main > /dev/null 2>&1 &
+.venv/bin/python3 -m src.main
 ```
 
-Or view logs in real time:
+This starts the Discord bot and the FastAPI portal in one asyncio process (shared `ExpenseRepository`), listening at `WEB_PORT` (default `http://localhost:8000`).
+
+### Standalone surfaces (development)
 
 ```bash
-tail -f data/bot.log
+# Web portal → http://localhost:8000
+uvicorn src.web.app:app --host 0.0.0.0 --port 8000 --reload
+
+# Discord bot only
+.venv/bin/python3 -m src.bot.main
 ```
 
----
-
-### 7. Run the Web Viewer Portal
+### Docker
 
 ```bash
-uvicorn src.web.app:app --host 0.0.0.0 --port 8000
-```
-
----
-
-### 8. Run with Docker & Docker Compose 🐳
-
-Expense Buddy runs as decoupled microservices using Docker Compose:
-- **`web`**: The FastAPI & HTMX Web Portal accessible at `http://localhost:8000`.
-- **`bot`**: The Discord Bot background service.
-
-```bash
-# Build and run both services in the background
 docker compose up --detach --build
-
-# View container logs
 docker compose logs -f
-
-# View logs for a specific service (web or bot)
-docker compose logs -f web
-docker compose logs -f bot
-
-# Run only the web portal
-docker compose up -d web
-
-# Stop services
-docker compose down
 ```
 
-Both containers share a persistent Docker volume `expense_buddy_data` mounted to `/app/data` which preserves the Microsoft Graph OAuth token (`.msal_token_cache.bin`) and logs across container rebuilds.
+`docker-compose.yml` runs a single `app` service (`python -m src.main`) using the `expense_buddy_data` volume for `/app/data` (SQLite database, settings, logs).
 
+## 🌐 Web Portal
 
----
+- Viewers log in with their username/password (stored as PBKDF2 hashes in the `viewers` table) and see only accounts assigned to them (`accounts.viewer`).
+- The `admin` user sees all accounts, can open `/analytics`, and can manage master data at `/admin`: accounts, categories, currencies/rates, viewers and description aliases.
+- All mutations show a flash notice or error message.
 
-## 🌐 HTMX Web Viewer Portal
+## 💬 Discord Commands
 
-Expense Buddy includes a dark-mode web portal for non-admin viewers (family, friends, debtors) to securely log in and check their balances and transaction histories without exposing unassigned accounts.
+- `/expense amount description [date]` — log an expense.
+- `/income amount description [date]` — log an income.
+- `/transfer amount description [from] [to] [date] [target_amount]` — transfer between accounts.
+- `/budget [amount] [month]` — set the monthly allowance (supports expressions like `500+100`) or show the month's allowance/spent/left; budgets reset monthly.
+- `/setting timezone [timezone]` — view or change the timezone used for dates.
 
-### Features
-1. **Secure Session-Based Login**: Viewers authenticate with credentials stored in the `Viewers` table in your Excel workbook.
-2. **Account Scoping & Privacy**: Non-admin viewers can **only see the accounts assigned to them**. All other accounts (credit cards, bank accounts, other people's IOUs) are concealed.
-3. **Perspective-Based Flow & Coloring**:
-   - **Receivable Accounts** (e.g., IOUs):
-     - Money spent on their behalf is displayed as an **Outflow** (colored **Red** - amount due).
-     - Money paid back is displayed as an **Inflow** (colored **Green** - credit / settlement).
-     - Positive balance represents amount due (colored **Red**).
-   - **Payable Accounts**: Treated like receivables in the web portal: a positive balance shows **Amount Due** (colored **Red**) and a negative balance shows **Credit / Overpaid** (colored **Green**). Analytics is the only difference—payables are liabilities, while receivables are assets. Admin sees payables as normal accounts (positive **Available**, negative **Overdrawn**).
-   - **Current / Savings Accounts**: Positive balance is colored **Green** (available funds).
-   - **No Negative Signs**: Non-admin viewers are shown clean positive numbers with badges (`Amount Due`, `Credit / Overpaid`, `Available`, `Overdrawn`) to eliminate confusion.
-4. **Live Search & Filter**: Instant, debounced search across descriptions, categories, dates, and accounts powered by HTMX partial rendering with pagination.
+## 💾 Data & Backups
 
-Access the portal locally or in production at `http://localhost:8000` (or your configured `WEB_PORT`).
+`data/expense.db` is the single source of truth.
 
----
+```bash
+# Safe backup while the app is stopped
+sqlite3 data/expense.db ".backup data/expense-backup-$(date +%F).db"
 
-## 💬 Discord Bot Usage
-
-### First-Time Setup / Connect Excel 🔐
-When deploying to a new server or Docker container, connect your Microsoft 365 account directly from Discord:
-
-```text
-/setup
+# Verify backup
+sqlite3 data/expense-backup.db "PRAGMA integrity_check;"
 ```
 
-1. The bot will send a link button to `https://microsoft.com/devicelogin` and a one-time code.
-2. Click the link and enter the code in your browser.
-3. Once approved, the bot saves the authentication token into the persistent Docker volume (`expense_buddy_data`), enabling both the **Discord Bot** and the **Web Viewer Portal** instantly!
-4. To re-link or change accounts later: `/setup force:True`.
+Schema changes are managed with Alembic:
 
----
-
-### 1. Log an Expense (`/expense`)
-Use the `/expense` slash command:
-
-```text
-/expense amount:25.00 description:Groceries date:2026-10-18
+```bash
+alembic upgrade head                 # apply pending migrations
+alembic revision --autogenerate -m "describe change"
 ```
 
-1. Select **Expense Category** and **Account (Paid From)**.
-2. Optionally click **📅 Date** to change the date.
-3. Click **Confirm Expense** to insert into Excel.
+## 🧪 Testing
 
----
-
-### 2. Log an Income (`/income`)
-Use the `/income` slash command:
-
-```text
-/income amount:3500.00 description:Salary date:2026-10-25
+```bash
+.venv/bin/python3 -m pytest tests/ -q
 ```
 
-1. Select **Income Category** (from `IncomeCategory` table).
-2. Select **Deposit To (Account)**.
-3. Click **Confirm Income** to insert into Excel.
-
----
-
-### 3. Log a Transfer Between Accounts (`/transfer`)
-Use the `/transfer` slash command:
-
-```text
-/transfer amount:200.00 description:Savings date:2026-10-25
-/transfer amount:100.00 description:Transfer to India target_amount:9100.00
-```
-
-1. Select **Transfer Category** (from `TransferCategory` table).
-2. Select **Source Account (Transfer From)**.
-3. Select **Destination Account (Transfer To)** — the source account is automatically excluded to avoid self-transfers.
-4. Click **Confirm Transfer** to insert into Excel.
-
----
-
-### Refresh Categories & Accounts (`/sync`)
-If you add or rename categories or accounts in your Excel workbook:
-
-```text
-/sync
-```
-Reloads `ExpenseCategory`, `IncomeCategory`, `TransferCategory`, and `Accounts` instantly without restarting the bot.
-
----
-
-## 🛠️ Troubleshooting
-
-- **400 Bad Request on Graph API**: Ensure you are using Delegated authentication (Device Code Flow). Personal OneDrive accounts do not support client credentials (application-only) flow.
-- **Slash commands not appearing**: Ensure the bot was invited with the `applications.commands` OAuth2 scope enabled in the Discord Developer Portal.
-- **Token expiration**: Tokens are automatically refreshed using the cached refresh token in `.msal_token_cache.bin`.
+Integration tests cover the analytics budget contract, receivable running-balance colours and description aliases. Each test builds its own temporary SQLite database from the ORM schema and seeds it from the CSV fixtures; expected figures are hand-computed.

@@ -1,29 +1,13 @@
 services:
-  web:
+  app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: expense-buddy-web
+    container_name: expense-buddy
     restart: unless-stopped
-    command: ["uvicorn", "src.web.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "src.main"]
     ports:
       - "${WEB_PORT:-8000}:8000"
-    env_file:
-      - .env
-    environment:
-      - PYTHONUNBUFFERED=1
-      - PYTHONPATH=/app
-      - DATA_DIR=/app/data
-    volumes:
-      - expense_buddy_data:/app/data
-
-  bot:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: expense-buddy-bot
-    restart: unless-stopped
-    command: ["python", "-m", "src.bot.main"]
     env_file:
       - .env
     environment:

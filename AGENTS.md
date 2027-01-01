@@ -20,6 +20,8 @@ This repository is a SQLite-backed expense tracking system with a Discord Bot an
 - **No function that only forwards to another.** A wrapper must add a job the callee cannot do — the `asyncio.to_thread` hop, a log line, a name-to-index map — or it should not exist. If two signatures differ, change the caller in the same commit rather than keeping a pass-through in between.
 - All intra-project imports must use absolute package imports (e.g. `from src.core import config`).
 - **Data access boundary:** SQLAlchemy lives in `src/services/{db,orm,repository}.py`; routes, templates and bot cogs call `ExpenseRepository` and never receive ORM rows (it maps them to view objects inside the session).
+- **Calculations belong in the service layer, not view models.** Balances, EUR conversions, monthly spend, budget left and running balances are computed in `src/services/ledger.py` / `ExpenseRepository`; `Perspective`, `AccountView`, `TransactionView` and templates only mask, decorate or format. Derived values are never stored columns, and one accounting rule lives in one place.
+- **Delete dead code; don't park it "for reference".** Search callers first; remove unused helpers, models, templates and duplicated stacks (git history is the archive). Do not move unused code to `tools/` just to keep it.
 - **Schema changes go through Alembic** (`alembic revision --autogenerate -m "..."`). Commit generated migration files in their own commit separate from handwritten code. The database must be migrated (`alembic upgrade head`) before the app starts.
 - **Track work as GitHub issues**, not as plan files in the repository. Open one with `gh issue create` before changing behaviour. Each issue states:
   - **Features**: what will be implemented and why, which modules and files are created or changed, the purpose of each, how data flows between them, and the implementation divided into steps.
@@ -33,6 +35,11 @@ This repository is a SQLite-backed expense tracking system with a Discord Bot an
 - **Never revert a change the human made.** If a change looks wrong, say what you think is wrong and ask about it — the reasoning behind it may not be visible in the diff.
 - **Start every commit subject with the ticket**, as `#6 parse balances through one helper`. The subject is the only line visible in `git log --oneline` and on GitHub's commit list, so an id anywhere else is invisible. Tickets are closed by hand once you have asked, so no `Closes` keyword is needed. A commit spanning several tickets names each one. A commit that advances no ticket — a documentation, config or tooling change — carries no id; do not borrow one.
 - **Cite code with a permalink, never a bare line number.** In issues, pull requests and review comments, link code as `[src/core/config.py:27](https://github.com/adam-saudagar/expense-buddy/blob/<full-sha>/src/core/config.py#L27)`; ranges use `#L8-L14`. Always use the full 40-character commit SHA of the finding written against it, so the reference stays correct after the code changes. Gitignored files such as `.env` cannot be linked — name them in prose instead.
+
+## 🔀 Commits & Workflow
+- Keep commits small and single-purpose and split by concern (handwritten code, generated/scaffold files, docs). Handwritten code and generated Alembic revisions never share a commit.
+- Complete and verify a step before starting the next one in the working tree; don't mix next-step edits into the current step. When splitting a working tree into commits, stage files explicitly and check `git status` afterwards.
+- Before any destructive file or database action (`rm`, `mv`, replacing `data/*.db`, etc.), check what is tracked vs untracked; never delete untracked files you did not create.
 
 ## 🧪 Testing & Validation
 - Run the integration tests after touching `src/web/analytics_service.py`, `src/models/`, `src/services/repository.py`, `src/services/ledger.py` or `src/services/orm.py`:

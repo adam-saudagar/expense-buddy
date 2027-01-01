@@ -20,7 +20,9 @@ src/bot/           main.py · cogs/{transactions,budget,settings}.py · ui/
 src/web/           app.py · deps.py · helpers.py · history.py · analytics_service.py
                    routes/{auth,dashboard,analytics,admin}.py · templates/
 src/main.py        combined bot + web portal entrypoint
+tools/seed_dev.py  deterministic dev mock-data seeder
 alembic/           schema migrations
+tests/fixtures/    SQL scenario fixtures for integration tests
 data/              expense.db · settings.json · bot.log   (git-ignored)
 ```
 
@@ -66,7 +68,16 @@ Apply the Alembic migrations:
 DB_PATH=data/expense.db .venv/bin/alembic upgrade head
 ```
 
-Seed viewers, accounts, categories, currencies and transactions from the admin UI or a SQLite backup.
+Seed viewers, accounts, categories, currencies and transactions from the admin UI or a SQLite backup. For local development without real data, use the mock-data seeder below.
+
+### 5. Local Dev Mock Data
+
+```bash
+.venv/bin/python3 -m tools.seed_dev --db-path data/expense.dev.db --replace
+DB_PATH=data/expense.dev.db .venv/bin/python3 -m src.main
+```
+
+Creates a deterministic generic database (`data/expense.dev.db`): 3 viewers (`admin/admin`, `alice/alice`, `bob/bob`), 8 accounts across EUR/INR/USD, categories, aliases, monthly budgets for the last 3 months and 6 months of transactions (~236 rows including cross-currency transfers). The seeder refuses to overwrite production `data/expense.db`.
 
 ## ▶️ Running
 
@@ -136,4 +147,4 @@ alembic revision --autogenerate -m "describe change"
 .venv/bin/python3 -m pytest tests/ -q
 ```
 
-Integration tests cover the analytics budget contract, receivable running-balance colours and description aliases. Each test builds its own temporary SQLite database from the ORM schema and seeds it from the CSV fixtures; expected figures are hand-computed.
+Integration tests cover the analytics budget contract, receivable running-balance colours and description aliases. Each test builds its own temporary SQLite database from the ORM schema and seeds it by executing a scenario `.sql` file in `tests/fixtures/`; expected figures are hand-computed.

@@ -29,7 +29,9 @@ src/web/           app.py · deps.py · helpers.py · history.py · templates.py
                    routes/{auth,dashboard,analytics,admin}.py
                    templates/{base,dashboard,analytics,admin,login}.html · templates/partials/
 src/main.py        combined Discord bot + uvicorn entrypoint
+tools/seed_dev.py  deterministic dev mock-data seeder (dev only)
 alembic/           env.py · versions/   (schema migrations)
+tests/fixtures/    analytics.sql · running_balance.sql · aliases.sql
 data/              expense.db · settings.json · bot.log   (git-ignored)
 ```
 
@@ -45,6 +47,10 @@ data/              expense.db · settings.json · bot.log   (git-ignored)
 
 # Apply schema migrations (DB_PATH defaults to data/expense.db)
 .venv/bin/alembic upgrade head
+
+# Dev mock database (separate from production data/expense.db)
+.venv/bin/python3 -m tools.seed_dev --db-path data/expense.dev.db --replace
+DB_PATH=data/expense.dev.db .venv/bin/python3 -m src.main
 
 # Combined bot + web portal (single process, Docker entrypoint)
 .venv/bin/python3 -m src.main
@@ -100,7 +106,12 @@ docker compose logs -f
 
 Bot dates come from `get_current_date()` / `get_current_datetime()` in `src.core.utils`, resolved against the timezone persisted in `data/settings.json`. Users change it only via `/setting timezone`.
 
-### 6. Analytics date range
+### 6. Fixtures & dev data
+
+- Integration tests seed their own temp SQLite DBs by executing `tests/fixtures/{analytics,running_balance,aliases}.sql` after `Base.metadata.create_all`; `tests/conftest.py` is only a small `executescript` runner. Keep expected figures hand-computed in the test comments.
+- `python -m tools.seed_dev --db-path data/expense.dev.db --replace` creates generic deterministic mock data for local UI/bot work; dev logins are `admin/admin`, `alice/alice`, `bob/bob`. It refuses to overwrite production `data/expense.db` and its default path is `data/expense.dev.db`.
+
+### 7. Analytics date range
 
 The spend chart (donut + category list) is filtered by **one** range at a time, held in the page's JS state (`currentSelectedRange`, `currentStartDate`, `currentEndDate`) and in the URL when it comes from a reload:
 

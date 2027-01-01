@@ -13,6 +13,7 @@ This repository is a SQLite-backed expense tracking system with a Discord Bot an
   - `src/bot/`: Discord bot client, cogs (`transactions`, `budget`, `settings`) and UI components.
   - `src/web/`: FastAPI app, routers (`auth`, `dashboard`, `analytics`, `admin`), templates, helpers (`helpers.py`, `history.py`, `analytics_service.py`).
   - `src/main.py`: combined bot + web portal entrypoint.
+  - `tools/seed_dev.py`: deterministic dev mock-data seeder (never imported by the app).
   - `data/`: SQLite database file, `settings.json` and logs (git-ignored).
 - **Never** add loose code, test scripts, or compatibility shims to the root directory.
 - Whenever writing a method always add comment doc explaining the input and output.
@@ -38,7 +39,8 @@ This repository is a SQLite-backed expense tracking system with a Discord Bot an
   ```bash
   .venv/bin/python3 -m pytest tests/ -q
   ```
-- The tests live in `tests/integration/` (`test_analytics_contract.py`, `test_running_balance_color.py`, `test_description_aliases.py`). Each fixture creates its own SQLite file under `tmp_path` from the ORM metadata and seeds it from CSV fixtures (`tests/fixtures/{analytics,running_balance,aliases}/`); production `data/expense.db` is never opened by tests. Repository, `Perspective` and analytics run for real — don't stub anything above the fixture seeding seam.
+- The tests live in `tests/integration/` (`test_analytics_contract.py`, `test_running_balance_color.py`, `test_description_aliases.py`). Each fixture creates its own SQLite file under `tmp_path` from the ORM metadata and seeds it by executing a scenario script (`tests/fixtures/{analytics,running_balance,aliases}.sql`); production `data/expense.db` is never opened by tests. Repository, `Perspective` and analytics run for real — don't stub anything above the fixture seeding seam. New fixture scenarios should be `.sql` files with explicit foreign-key IDs, not CSV parsers.
+- **Local dev mock data:** `.venv/bin/python3 -m tools.seed_dev --db-path data/expense.dev.db --replace` creates a deterministic generic database (8 accounts, 3 currencies, 6 months, ~236 transactions, viewers `admin/admin`, `alice/alice`, `bob/bob`); run the app with `DB_PATH=data/expense.dev.db` and never point it at the production `data/expense.db`.
 - **Expected figures are hand-computed from the fixture, never recorded from output.** A failure is a bug to investigate, not a fixture to update.
 - Don't add other tests unless explicitly asked.
 - Everything else is verified by running the affected surface (see the run commands in the `expense-buddy` skill): start the combined process (`python -m src.main`), standalone web portal or bot, or exercise the code path in a `.venv/bin/python3` REPL.

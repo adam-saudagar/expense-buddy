@@ -1,7 +1,7 @@
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Optional, Tuple, Union
+from typing import Optional
 
 import zoneinfo
 from zoneinfo import ZoneInfo
@@ -9,10 +9,6 @@ from zoneinfo import ZoneInfo
 from src.core import config
 
 logger = logging.getLogger("expense-buddy.utils")
-
-# Excel serial epoch (days since Dec 30, 1899)
-EXCEL_EPOCH = datetime(1899, 12, 30)
-
 
 def resolve_timezone(input_str: str) -> Optional[str]:
     """
@@ -91,25 +87,6 @@ def get_current_date() -> str:
     return get_current_datetime().strftime("%Y-%m-%d")
 
 
-def clean_onedrive_path(raw_path: str) -> str:
-    """
-    Cleans raw OneDrive or SharePoint file paths/URLs to a clean relative path.
-    """
-    path = raw_path.strip()
-    if not path:
-        return ""
-    path = re.split(r"[?&]", path)[0]
-    if "onedrive.live.com" in path or "sharepoint.com" in path or path.startswith("http"):
-        match = re.search(r"/personal/[^/]+/(.+)$", path)
-        if match:
-            path = match.group(1)
-        else:
-            match_doc = re.search(r"(Documents/.+)$", path, re.IGNORECASE)
-            if match_doc:
-                path = match_doc.group(1)
-    return path.strip("/")
-
-
 def parse_date_input(val: str) -> Optional[str]:
     """
     Parses human-friendly date strings into YYYY-MM-DD using the configured timezone.
@@ -185,26 +162,3 @@ def eval_amount_expression(raw: str) -> float:
         return float(result)
     except (ImportError, Exception) as exc:
         raise ValueError(f"Invalid amount expression: {raw}") from exc
-
-
-def parse_serial_date(date_str: str) -> Tuple[int, datetime]:
-    """
-    Parses a date string into an Excel serial integer and a datetime object.
-    """
-    parsed = parse_date_input(date_str)
-    if parsed:
-        dt = datetime.strptime(parsed, "%Y-%m-%d")
-    else:
-        try:
-            dt = datetime.strptime(date_str, "%Y-%m-%d")
-        except ValueError:
-            dt = get_current_datetime().replace(tzinfo=None)
-    serial_date = (dt - EXCEL_EPOCH).days
-    return serial_date, dt
-
-
-def excel_serial_to_date(serial: Union[int, float]) -> str:
-    """
-    Converts an Excel serial day number to YYYY-MM-DD string.
-    """
-    return (EXCEL_EPOCH + timedelta(days=serial)).strftime("%Y-%m-%d")

@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.core.utils import excel_serial_to_date
 from src.models.account import AccountKind
 from src.models.transaction import TransactionKind
 from src.services.db import create_db_engine, session_scope
@@ -60,16 +59,12 @@ def _parse_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
-def _serial_to_iso(value: str) -> str:
+def _iso_date(value: str) -> str:
     """
-    Input: a fixture date cell, either an Excel serial number or an ISO date string.
-    Output: the date as 'YYYY-MM-DD'.
+    Input: a fixture date cell as text.
+    Output: the trimmed ISO date string (YYYY-MM-DD).
     """
-    cleaned = value.strip()
-    try:
-        return excel_serial_to_date(float(cleaned))
-    except ValueError:
-        return cleaned
+    return value.strip()
 
 
 def _classification_map(directory: Path) -> Dict[str, AccountKind]:
@@ -125,7 +120,7 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
 
         transaction_rows = _read_rows(directory / "transactions.csv")
         dates = [
-            _serial_to_iso(row.get("date") or "")
+            _iso_date(row.get("date") or "")
             for row in transaction_rows
             if (row.get("date") or "").strip()
         ]
@@ -170,7 +165,7 @@ def build_fixture_repository(directory: Path, db_path: Path) -> ExpenseRepositor
         budgets: Dict[str, float] = {}
         for row in transaction_rows:
             kind = TransactionKind((row.get("kind") or "expense").strip().lower())
-            date_iso = _serial_to_iso(row.get("date") or "")
+            date_iso = _iso_date(row.get("date") or "")
             category_name = (row.get("category") or "").strip() or "General"
             category = category_for(kind.value, category_name)
 
